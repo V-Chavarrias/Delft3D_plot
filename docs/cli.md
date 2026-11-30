@@ -313,7 +313,7 @@ results. Model files and measurement files are never changed. See
 |---|---|
 | `0` | Success. |
 | `1` | An error occurred, or validation found errors. |
-| `2` | A usage error, such as an unknown option. |
+| `2` | A usage or selection error, such as an unknown option or a `--simulation` label not present in the configuration. |
 
 ## Plugin analyses
 

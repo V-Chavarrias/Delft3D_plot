@@ -4,15 +4,20 @@
 from __future__ import annotations
 
 import json
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
 import yaml
 from typer.testing import CliRunner
 
+import d3dplot.cli as cli
+from d3dplot.analyses.river_km_statistics.plot import RiverKmStatisticsPlotError
 from d3dplot.cli import app
 from d3dplot.config import load_config
 from d3dplot.execution import project_runner
+from d3dplot.plotting.stage import ReplotTarget
+from d3dplot.store import OutputWriteError
 from d3dplot.validate.report import ValidationIssue, ValidationReport
 
 runner = CliRunner()
@@ -408,6 +413,98 @@ def _write_config(
         encoding="utf-8",
     )
     return configuration
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("command", ("validate", "inspect"))
+def test_validate_and_inspect_report_diagnostic_output_failures(
+    synthetic_case: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    command: str,
+) -> None:
+    configuration = _write_config(
+        tmp_path,
+        synthetic_case / "simulations" / "r001",
+        ["bed_level"],
+        output_root=tmp_path / "output",
+    )
+
+    def fail_diagnostic_setup(*args: object, **kwargs: object) -> None:
+        raise OutputWriteError("Output root is not writable.")
+
+    monkeypatch.setattr(cli, "_make_diagnostic_log", fail_diagnostic_setup)
+
+    result = runner.invoke(app, [command, str(configuration)])
+
+    assert result.exit_code == 1
+    assert "Could not initialize diagnostic logs: Output root is not writable." in (
+        result.output
+    )
+    assert "Traceback" not in result.output
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("command", ("inspect", "plot"))
+def test_unknown_simulation_selection_uses_usage_exit_code(
+    synthetic_case: Path,
+    tmp_path: Path,
+    command: str,
+) -> None:
+    configuration = _write_config(
+        tmp_path,
+        synthetic_case / "simulations" / "r001",
+        ["bed_level"],
+    )
+
+    result = runner.invoke(
+        app,
+        [command, str(configuration), "--simulation", "not-configured"],
+    )
+
+    assert result.exit_code == 2
+    assert "Configured simulation label not found: not-configured" in result.output
+
+
+@pytest.mark.integration
+def test_replot_reports_river_km_plot_errors_cleanly(
+    synthetic_case: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    configuration = _write_config(
+        tmp_path,
+        synthetic_case / "simulations" / "r001",
+        ["bed_level"],
+    )
+    figure = tmp_path / "figure.png"
+    figure.write_bytes(b"test")
+    target = ReplotTarget(
+        analysis_index=0,
+        simulation_label="reference",
+        variable="bed_level",
+        comparison="value",
+        time=datetime.now(UTC),
+        extent_index=0,
+        color_index=0,
+    )
+    monkeypatch.setattr(
+        cli,
+        "read_replot_metadata",
+        lambda path: (configuration, target),
+    )
+    monkeypatch.setattr(cli, "_make_diagnostic_log", lambda *args, **kwargs: None)
+
+    def fail_plot_stage(*args: object, **kwargs: object) -> None:
+        raise RiverKmStatisticsPlotError("V-SMB-001", "synthetic plot failure")
+
+    monkeypatch.setattr(cli, "_run_plot_stage", fail_plot_stage)
+
+    result = runner.invoke(app, ["replot", str(figure)])
+
+    assert result.exit_code == 1
+    assert "Replot failed: V-SMB-001: synthetic plot failure" in result.output
+    assert "Traceback" not in result.output
 
 
 @pytest.mark.integration

@@ -313,21 +313,25 @@ def validate(
         _emit_report(static_report, report_format)
         raise typer.Exit(code=1)
 
-    diagnostics = _make_diagnostic_log(
-        config,
-        config.simulations,
-        configuration=configuration,
-        command_line=(
-            "d3dplot",
-            "validate",
-            str(configuration),
-            "--format",
-            report_format,
-        ),
-        output_is_valid=not any(
-            issue.code == "V-OUT-041" for issue in static_report.issues
-        ),
-    )
+    try:
+        diagnostics = _make_diagnostic_log(
+            config,
+            config.simulations,
+            configuration=configuration,
+            command_line=(
+                "d3dplot",
+                "validate",
+                str(configuration),
+                "--format",
+                report_format,
+            ),
+            output_is_valid=not any(
+                issue.code == "V-OUT-041" for issue in static_report.issues
+            ),
+        )
+    except (OSError, OutputWriteError, ValueError) as error:
+        typer.echo(f"Could not initialize diagnostic logs: {error}", err=True)
+        raise typer.Exit(code=1) from error
     if diagnostics is None:
         report = _validate_project(config, static_report)
         _write_report_or_exit(config, report, report_format=report_format)
@@ -478,23 +482,27 @@ def inspect(
             )
             raise typer.Exit(code=2)
 
-    diagnostics = _make_diagnostic_log(
-        config,
-        simulation_configs,
-        configuration=configuration,
-        command_line=(
-            ("d3dplot", "inspect", str(configuration))
-            if simulation_label is None
-            else (
-                "d3dplot",
-                "inspect",
-                str(configuration),
-                "--simulation",
-                simulation_label,
-            )
-        ),
-        output_is_valid=True,
-    )
+    try:
+        diagnostics = _make_diagnostic_log(
+            config,
+            simulation_configs,
+            configuration=configuration,
+            command_line=(
+                ("d3dplot", "inspect", str(configuration))
+                if simulation_label is None
+                else (
+                    "d3dplot",
+                    "inspect",
+                    str(configuration),
+                    "--simulation",
+                    simulation_label,
+                )
+            ),
+            output_is_valid=True,
+        )
+    except (OSError, OutputWriteError, ValueError) as error:
+        typer.echo(f"Could not initialize diagnostic logs: {error}", err=True)
+        raise typer.Exit(code=1) from error
     if diagnostics is None:
         report, results = _inspect_project(config, static_report, simulation_configs)
         _write_report_or_exit(config, report, prefix="inspection")
@@ -865,9 +873,11 @@ def plot(
             else [item for item in config.simulations if item.label == simulation_label]
         )
         if simulation_label is not None and not involved:
-            raise ValueError(
-                f"Configured simulation label not found: {simulation_label}"
+            typer.echo(
+                f"Configured simulation label not found: {simulation_label}",
+                err=True,
             )
+            raise typer.Exit(code=2)
         command_line_parts = ["d3dplot", "plot", str(configuration_path)]
         for override in set_values:
             command_line_parts.extend(("--set", override))
@@ -1190,6 +1200,7 @@ def replot(
         raise
     except (
         Map2DPlotError,
+        RiverKmStatisticsPlotError,
         OSError,
         OutputWriteError,
         ValueError,
