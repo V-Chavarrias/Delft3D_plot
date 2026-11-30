@@ -756,6 +756,37 @@ def test_failing_map2d_hook_skips_figure_rebuilds_and_continues(
 
 
 @pytest.mark.unit
+def test_map2d_labels_are_built_once_per_group(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    project, analysis, source = _project_and_source(
+        tmp_path,
+        values=((1.0, 2.0), (3.0, 4.0), (5.0, 6.0)),
+    )
+    original_label = map2d_plot.label
+    label_calls = 0
+
+    def count_label_calls(*args: Any, **kwargs: Any) -> Any:
+        nonlocal label_calls
+        label_calls += 1
+        return original_label(*args, **kwargs)
+
+    monkeypatch.setattr(map2d_plot, "label", count_label_calls)
+
+    result = plot_map2d_group(
+        project,
+        analysis,
+        source,
+        "water_depth",
+        "value",
+    )
+
+    assert len(result.output_paths) == 3
+    assert label_calls == 5
+
+
+@pytest.mark.unit
 def test_plot_map2d_regrids_simulation_time_difference(
     tmp_path: Path,
 ) -> None:

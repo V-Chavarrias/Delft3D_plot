@@ -14,6 +14,7 @@ from d3dplot.config import LabelsConfig
 from d3dplot.labels import Label, LabelKind, label
 from d3dplot.labels.builder import _load_label_tables
 from d3dplot.plotting.figure_names import axis_label, comparison_label_kind
+from d3dplot.variables.registry import VARIABLE_SPECS
 
 
 @pytest.mark.unit
@@ -60,6 +61,20 @@ def test_canonical_variable_names_resolve_to_packaged_labels_without_warning(
         result = label(variable, "en", LabelKind.VALUE)
 
     assert result.text == expected
+    assert not caught
+
+
+@pytest.mark.unit
+def test_all_registered_canonical_variables_have_packaged_labels() -> None:
+    tables = _load_label_tables(())
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        for spec in VARIABLE_SPECS:
+            variable_key = spec.name.casefold()
+            label_key = tables.variable_to_key.get(variable_key, variable_key)
+            assert label_key == spec.label_key.casefold()
+            assert label(spec.name, "en", LabelKind.VALUE, fraction=1).text
+
     assert not caught
 
 

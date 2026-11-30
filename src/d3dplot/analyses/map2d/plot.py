@@ -363,6 +363,44 @@ def plot_map2d_group(
         draw_velocity = analysis.velocity_vectors != "none" and comparison == "value"
         if analysis.velocity_vectors != "none" and not draw_velocity:
             report(f"Velocity vectors omitted for comparison {comparison!r}.")
+        scale = figure_config.display_scale
+        label_kind = comparison_label_kind(comparison)
+        quantity_label = label(
+            spec.label_key,
+            project.language,
+            "quantity",
+            datum=project.labels.vertical_datum,
+            extra_dictionaries=project.labels.extra_dictionaries,
+        )
+        value_label = label(
+            spec.label_key,
+            project.language,
+            label_kind,
+            datum=project.labels.vertical_datum,
+            extra_dictionaries=project.labels.extra_dictionaries,
+        )
+        unit_label = value_label.unit
+        colorbar_label = value_label.text
+        if scale != 1.0:
+            unit_label = f"{unit_label} × {scale:g}"
+            colorbar_label = f"{value_label.quantity} [{value_label.unit} × {scale:g}]"
+        x_axis_label = label(
+            "x_coord",
+            project.language,
+            "value",
+            extra_dictionaries=project.labels.extra_dictionaries,
+        ).text
+        y_axis_label = label(
+            "y_coord",
+            project.language,
+            "value",
+            extra_dictionaries=project.labels.extra_dictionaries,
+        ).text
+        measurement_label = label(
+            "measurement",
+            project.language,
+            "quantity",
+        )
         matched_frame_index = 0
         for frame in source.frames:
             paired_reference = reference_frames.get(frame.match_key)
@@ -446,51 +484,10 @@ def plot_map2d_group(
                 else output_time
             )
             display_time = display_time.astimezone(display_zone)
-            scale = figure_config.display_scale
             if scale != 1.0:
                 map_values = map_values * scale
             time_text = format_time_label(display_time, figure_config.time_format)
-            label_kind = comparison_label_kind(comparison)
-            quantity_label = label(
-                spec.label_key,
-                project.language,
-                "quantity",
-                datum=project.labels.vertical_datum,
-                extra_dictionaries=project.labels.extra_dictionaries,
-            )
-            value_label = label(
-                spec.label_key,
-                project.language,
-                label_kind,
-                datum=project.labels.vertical_datum,
-                extra_dictionaries=project.labels.extra_dictionaries,
-            )
-            unit_label = value_label.unit
             title = time_text
-            colorbar_label = value_label.text
-            if scale != 1.0:
-                unit_label = f"{unit_label} × {scale:g}"
-                colorbar_label = (
-                    f"{value_label.quantity} [{value_label.unit} × {scale:g}]"
-                )
-            x_axis_label = label(
-                "x_coord",
-                project.language,
-                "value",
-                extra_dictionaries=project.labels.extra_dictionaries,
-            ).text
-            x_axis_label = label(
-                "x_coord",
-                project.language,
-                "value",
-                extra_dictionaries=project.labels.extra_dictionaries,
-            ).text
-            y_axis_label = label(
-                "y_coord",
-                project.language,
-                "value",
-                extra_dictionaries=project.labels.extra_dictionaries,
-            ).text
             velocity_components: tuple[_FloatArray, _FloatArray] | None = None
             velocity_fingerprints: tuple[str, str] | None = None
             if draw_velocity:
@@ -712,11 +709,6 @@ def plot_map2d_group(
                         u_arrows, v_arrows = velocity_components
                         view.update_velocity(u_arrows, v_arrows)
                     view.axes.set_title(title)
-                    measurement_label = label(
-                        "measurement",
-                        project.language,
-                        "quantity",
-                    )
                     measurement_title = measurement_label.text
                     if scaled_measurement is not None:
                         measurement_title = (
