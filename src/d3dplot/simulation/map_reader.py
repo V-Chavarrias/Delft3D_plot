@@ -268,12 +268,12 @@ class MapReader:
                 partition,
             )
             try:
-                dataset_context = (
-                    _session._dataset_context(partition)
-                    if _session is not None
-                    else _open_map_dataset(subrun, path)
-                )
                 with _NETCDF4_READ_LOCK:
+                    dataset_context = (
+                        _session._dataset_context(partition)
+                        if _session is not None
+                        else _open_map_dataset(subrun, path)
+                    )
                     with dataset_context as dataset:
                         if selected_name is None:
                             selected_name = next(

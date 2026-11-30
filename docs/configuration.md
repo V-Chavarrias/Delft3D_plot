@@ -251,8 +251,10 @@ Naive catalogue timestamps use `measurements.<variable>.time_zone`, then the
 model/project fixed UTC offset, and otherwise UTC. A file's values are
 multiplied by its catalogue `factor`. Raster tiles are aligned with nearest
 neighbour resampling and mosaicked in catalogue order; `mosaic` may be `first`,
-`last`, or `mean`. `time_tolerance` and `spatial_margin_m` select the files for
-each plotted time and extent. Polygon values can be filtered with explicit
+`last`, or `mean`. For each plotted time and extent, `time_tolerance` and
+`spatial_margin_m` select eligible files. Only tiles from the nearest eligible
+survey timestamp are combined; an equal-distance tie selects the earlier
+timestamp. Polygon values can be filtered with explicit
 fields or the `rws_vakken` preset. Time differences match polygons by ID, then
 geometry, then record order with a count check; simulation differences do not
 display measurements. Measurements appear in a side-by-side panel sharing the
@@ -271,6 +273,8 @@ The analysis option `active_sediment_thickness_threshold_m` defaults to
 `0.001` m and controls which faces count toward the `morphological_active_area`
 quantity (`ba_mor`): a face contributes its cell area when total sediment
 thickness is at least the threshold, and zero otherwise.
+The arithmetic and geometric mean grain sizes (`dm` and `dg`) are undefined
+and return NaN when the sum of sediment fractions is within `1e-8` of zero.
 
 The default figure style is 10 pt DejaVu Sans, 16 × 10 cm at 150 dpi. Map
 titles use `yyyy-mm-dd HH:MM` by default; set `figure.time_format` (or an

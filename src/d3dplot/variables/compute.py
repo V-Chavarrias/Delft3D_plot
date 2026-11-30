@@ -349,7 +349,8 @@ def mean_grain_size_arithmetic(
     del request
     fractions = np.asarray(inputs["layer_fraction"], dtype=np.float64)
     diameters = _diameters_for_fractions(context, fractions)
-    return np.sum(fractions * diameters, axis=-1)
+    values = np.sum(fractions * diameters, axis=-1)
+    return np.where(np.isclose(np.sum(fractions, axis=-1), 0.0), np.nan, values)
 
 
 def mean_grain_size_geometric(
@@ -366,7 +367,8 @@ def mean_grain_size_geometric(
         fractions * np.log2(diameters / reference_diameter),
         axis=-1,
     )
-    return reference_diameter * np.exp2(exponent)
+    values = reference_diameter * np.exp2(exponent)
+    return np.where(np.isclose(np.sum(fractions, axis=-1), 0.0), np.nan, values)
 
 
 def grain_size_percentile(

@@ -420,7 +420,7 @@ def _region_segment_fingerprint(
         kind="river_km_geometry",
         schema_version=CACHE_SCHEMA_VERSION,
         tool_version=__version__,
-        algorithm_version="1",
+        algorithm_version="2",
         parameters=parameters,
         inputs=(
             *region_fingerprints,

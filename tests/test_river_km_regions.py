@@ -164,6 +164,24 @@ def test_uncovered_region_faces_are_returned_for_diagnostics() -> None:
     np.testing.assert_array_equal(result.uncovered_face_indices, [0])
 
 
+@pytest.mark.unit
+def test_uncovered_faces_use_bent_endpoint_cut_lines() -> None:
+    points = tuple(
+        RiverKmPoint(x=x, y=y, label=f"{km}_SY", km=float(km), km_text=str(km))
+        for km, (x, y) in enumerate(((0.0, 0.0), (1000.0, 0.0), (2000.0, 1000.0)))
+    )
+    geometry = build_segment_geometry(points, [0.5, 1.5], half_width_m=10.0)
+
+    result = assign_faces_to_segments(
+        [-10.0, 10.0, 1970.0, 2030.0],
+        [30.0, -30.0, 1040.0, 960.0],
+        _region(box(-50, -50, 2050, 1050)),
+        geometry,
+    )
+
+    np.testing.assert_array_equal(result.uncovered_face_indices, [0, 2])
+
+
 @pytest.mark.integration
 def test_synthetic_segment_assignment_matches_cells_per_segment_250m(
     synthetic_case: Path,

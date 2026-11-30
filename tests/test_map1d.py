@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -10,6 +11,7 @@ import netCDF4
 import numpy as np
 import pytest
 
+import d3dplot.analyses.map1d.process as map1d_process
 from d3dplot.analyses.map1d.config import Map1DConfig
 from d3dplot.analyses.map1d.plot import (
     comparison_values,
@@ -402,6 +404,29 @@ def test_map1d_plot_views_use_shared_templates(tmp_path: Path) -> None:
     )
     assert np.isnan(relative[0, 0])
     np.testing.assert_allclose(relative[1:], 100.0 / reference[1:])
+
+
+@pytest.mark.unit
+def test_map1d_cache_changes_with_quantity_version(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "map1d_map.nc"
+    _write_map1d_map(path)
+    chain = Map1DGrid.from_map(path).chain("a", ["A"])
+    args = {
+        "input_fingerprint": "input",
+        "variable": "specific_discharge",
+        "chain": chain,
+        "time": datetime(2021, 1, 1, tzinfo=UTC),
+    }
+    original = map1d_cache_fingerprint(**args)
+    monkeypatch.setattr(
+        map1d_process,
+        "get_variable_spec",
+        lambda name: replace(get_variable_spec(name), version="next"),
+    )
+
+    assert map1d_cache_fingerprint(**args) != original
 
 
 @pytest.mark.unit

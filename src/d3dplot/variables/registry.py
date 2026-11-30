@@ -213,6 +213,7 @@ def _derived_spec(
     input_alternatives: tuple[tuple[str, ...], ...] = (),
     selection: SelectionTarget = SelectionTarget.INPUTS,
     location: VariableLocation = VariableLocation.FACE,
+    version: str = "1",
     compute: QuantityCompute | None = None,
 ) -> VariableSpec:
     return VariableSpec(
@@ -229,7 +230,7 @@ def _derived_spec(
         optional_inputs=optional_inputs,
         input_alternatives=input_alternatives,
         selection=selection,
-        version="1",
+        version=version,
         compute=compute,
     )
 
@@ -554,6 +555,7 @@ VARIABLE_SPECS: Final[tuple[VariableSpec, ...]] = (
         label_key="dm",
         requires=("sediment_diameters",),
         selection=SelectionTarget.OUTPUT,
+        version="2",
         compute=mean_grain_size_arithmetic,
     ),
     _derived_spec(
@@ -565,6 +567,7 @@ VARIABLE_SPECS: Final[tuple[VariableSpec, ...]] = (
         label_key="dg",
         requires=("sediment_diameters",),
         selection=SelectionTarget.OUTPUT,
+        version="2",
         compute=mean_grain_size_geometric,
     ),
     _derived_spec(

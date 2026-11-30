@@ -396,6 +396,25 @@ def test_active_area_threshold_equality_and_fraction_selection() -> None:
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize("name", ["dm", "dg"])
+def test_mean_grain_size_is_nan_for_empty_bed_layers(name: str) -> None:
+    session = _MemoryMapSession(
+        {"mesh2d_lyrfrac": np.array([[[0.0, 0.0], [1e-10, 0.0], [0.25, 0.75]]])}
+    )
+    quantities = QuantityEngine().at_time(
+        session,
+        _entry(),
+        QuantityContext(sediment_diameters_m=(0.001, 0.01)),
+    )
+
+    values = quantities.get(QuantityRequest(name, layers=(1, 2, 3)))
+
+    assert np.isnan(values[0, :2]).all()
+    expected = 0.25 * 0.001 + 0.75 * 0.01 if name == "dm" else 0.001 * 10**0.75
+    assert values[0, 2] == pytest.approx(expected)
+
+
+@pytest.mark.unit
 def test_geometric_grain_size_uses_matlab_one_based_bed_layer_selection() -> None:
     session = _MemoryMapSession(
         {

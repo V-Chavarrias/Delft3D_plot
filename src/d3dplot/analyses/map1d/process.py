@@ -381,6 +381,7 @@ def map1d_cache_fingerprint(
         algorithm_version=_MAP1D_CACHE_ALGORITHM_VERSION,
         parameters={
             "variable": get_variable_spec(variable).name,
+            "quantity_version": get_variable_spec(variable).version,
             "chain": chain.name,
             "branch_ids": list(chain.branch_ids),
             "location": chain.location,

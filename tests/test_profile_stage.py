@@ -318,6 +318,59 @@ def test_profile_bed_level_shows_the_channel_and_space_time_view(
 
 
 @pytest.mark.integration
+def test_profile_section_renders_three_dimensional_fm_layers(
+    synthetic_case: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pli_path = _synthetic_centreline_pli(tmp_path)
+    project = ProjectConfig.model_validate(
+        {
+            "simulations": [
+                {
+                    "path": str(synthetic_case / "simulations" / "fm_3d"),
+                    "label": "fm_3d",
+                }
+            ],
+            "output": {"root": str(tmp_path / "output")},
+            "execution": {"executor": "serial"},
+            "analyses": [
+                {
+                    "analysis": "profile",
+                    "variables": ["mesh2d_sa1"],
+                    "lines": [{"name": "section", "file": str(pli_path)}],
+                    "views": ["section"],
+                    "vertical": "all",
+                    "times": {"at": {"indices": [1, 2]}},
+                }
+            ],
+        }
+    )
+    section_data: list[tuple[np.ndarray, np.ndarray]] = []
+    original_create = profile_stage.SectionView.create
+
+    def record_section(*args: Any, **kwargs: Any) -> Any:
+        section_data.append((args[2].copy(), args[3].copy()))
+        return original_create(*args, **kwargs)
+
+    monkeypatch.setattr(profile_stage.SectionView, "create", record_section)
+    run_result = run_project(project, executor="serial")
+    result = _plot_profiles(project)
+
+    assert run_result.failed_simulations == ()
+    assert result.output_paths
+    assert all(path.is_file() for path in result.output_paths)
+    assert section_data
+    interfaces, values = section_data[0]
+    assert values.ndim == 2 and values.shape[1] == 2
+    assert interfaces.shape == (values.shape[0], 3)
+    np.testing.assert_allclose(values, np.tile([1.80655, 3.6131], (len(values), 1)))
+    np.testing.assert_allclose(
+        interfaces[:, 1], (interfaces[:, 0] + interfaces[:, 2]) / 2, atol=1e-6
+    )
+
+
+@pytest.mark.integration
 def test_second_profile_plot_with_replot_never_reuses_figures(
     synthetic_case: Path,
     tmp_path: Path,

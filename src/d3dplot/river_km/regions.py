@@ -203,6 +203,7 @@ def _within_km_range(
     x: NDArray[np.float64],
     y: NDArray[np.float64],
     edges_xy: NDArray[np.float64],
+    angles_rad: NDArray[np.float64],
 ) -> BooleanArray:
     if (
         edges_xy.ndim != 2
@@ -211,10 +212,15 @@ def _within_km_range(
         or not np.isfinite(edges_xy).all()
     ):
         raise ValueError("River-km edge coordinates must have shape (n>=2, 2).")
-    start_direction = edges_xy[1] - edges_xy[0]
-    end_direction = edges_xy[-1] - edges_xy[-2]
-    if np.linalg.norm(start_direction) == 0 or np.linalg.norm(end_direction) == 0:
+    if angles_rad.shape != (len(edges_xy),) or not np.isfinite(angles_rad).all():
+        raise ValueError("River-km edge angles must be finite and match the edges.")
+    if (
+        np.linalg.norm(edges_xy[1] - edges_xy[0]) == 0
+        or np.linalg.norm(edges_xy[-1] - edges_xy[-2]) == 0
+    ):
         raise ValueError("River-km endpoint directions must be non-zero.")
+    start_direction = np.array([math.cos(angles_rad[0]), math.sin(angles_rad[0])])
+    end_direction = np.array([math.cos(angles_rad[-1]), math.sin(angles_rad[-1])])
     from_start = np.column_stack((x - edges_xy[0, 0], y - edges_xy[0, 1]))
     from_end = np.column_stack((x - edges_xy[-1, 0], y - edges_xy[-1, 1]))
     return np.asarray(
@@ -244,7 +250,7 @@ def assign_faces_to_segments(
         )
     if geometry.polygons.ndim != 3 or geometry.polygons.shape[1:] != (4, 2):
         raise ValueError("Segment polygon coordinates must have shape (n, 4, 2).")
-    within_km_range = _within_km_range(x, y, geometry.edges_xy)
+    within_km_range = _within_km_range(x, y, geometry.edges_xy, geometry.angles_rad)
 
     polygons = [
         _shapely_geometry.Polygon(coordinates) for coordinates in geometry.polygons

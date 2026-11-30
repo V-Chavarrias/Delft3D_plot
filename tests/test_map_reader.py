@@ -10,6 +10,7 @@ import netCDF4
 import numpy as np
 import pytest
 
+import d3dplot.simulation.map_reader as map_reader
 from d3dplot.simulation import Simulation, discover_simulation, inspect_simulation
 from d3dplot.simulation.map_reader import MapReader, MapReaderError, MapReaderSession
 from d3dplot.store import OutputLayout
@@ -41,6 +42,7 @@ def test_reader_availability_checks_all_partitions() -> None:
 def test_reader_scatters_face_and_edge_variables(
     synthetic_case: Path,
     tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     simulation = _discover(synthetic_case / "simulations" / "r001")
     inspection, report = inspect_simulation(
@@ -51,6 +53,13 @@ def test_reader_scatters_face_and_edge_variables(
     assert inspection is not None, report.to_text()
 
     reader = MapReader(simulation, inspection.merge_plan_path)
+    original_open = map_reader._open_map_dataset
+
+    def checked_open(subrun, path):
+        assert map_reader._NETCDF4_READ_LOCK.locked()
+        return original_open(subrun, path)
+
+    monkeypatch.setattr(map_reader, "_open_map_dataset", checked_open)
     face = reader.read(
         get_variable_spec("water_level"),
         subrun_index=0,

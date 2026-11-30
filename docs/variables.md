@@ -20,8 +20,8 @@ Registered computation callbacks run through the shared quantity engine.
 | `grain_size_percentile` | derived | `d10`, `d50`, `d90` | - | face | `nBedLayers` | `m` | `grain_size_percentile` | `layer_fraction` | - | - | `sediment_diameters` | output | 1 |
 | `layer_fraction` | raw | `Fak`, `lyrfrac`, `Fs` | `mesh2d_lyrfrac` | face | `nBedLayers`, `nSedTot` | `1` | `volume_fraction_content_size_frac` | - | - | - | - | - | - |
 | `layer_thickness` | raw | `thlyr`, `La` | `mesh2d_thlyr` | face | `nBedLayers` | `m` | `sediment_thickness` | - | - | - | - | - | - |
-| `mean_grain_size_arithmetic` | derived | `dm` | - | face | `nBedLayers` | `m` | `dm` | `layer_fraction` | - | - | `sediment_diameters` | output | 1 |
-| `mean_grain_size_geometric` | derived | `dg` | - | face | `nBedLayers` | `m` | `dg` | `layer_fraction` | - | - | `sediment_diameters` | output | 1 |
+| `mean_grain_size_arithmetic` | derived | `dm` | - | face | `nBedLayers` | `m` | `dm` | `layer_fraction` | - | - | `sediment_diameters` | output | 2 |
+| `mean_grain_size_geometric` | derived | `dg` | - | face | `nBedLayers` | `m` | `dg` | `layer_fraction` | - | - | `sediment_diameters` | output | 2 |
 | `mean_grain_size_geometric_output` | raw | - | `mesh2d_dg` | face | - | `m` | `dg` | - | - | - | - | - | - |
 | `mesh2d_cTR1` | raw | - | `mesh2d_cTR1` | face | `nLayers` | `1` | `salinity` | - | - | - | - | - | - |
 | `mesh2d_dTR1` | raw | - | `mesh2d_dTR1` | face | `nLayers` | `1` | `salinity` | - | - | - | - | - | - |

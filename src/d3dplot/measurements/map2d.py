@@ -102,6 +102,11 @@ def prepare_map_measurement(
         if diagnostic is not None:
             diagnostic(message)
         return None
+    selected_time = min(
+        (entry.time for entry in selected),
+        key=lambda time: (abs(time - output_time), time),
+    )
+    selected = tuple(entry for entry in selected if entry.time == selected_time)
     if diagnostic is not None:
         selected_text = ", ".join(
             f"{entry.path} ({entry.time.isoformat()}, factor={entry.factor:g})"
@@ -127,7 +132,7 @@ def prepare_map_measurement(
         kind="map2d_measurement",
         schema_version=CACHE_SCHEMA_VERSION,
         tool_version=__version__,
-        algorithm_version="map-measurement-1",
+        algorithm_version="map-measurement-2",
         parameters={
             "comparison": comparison,
             "extent": list(extent),

@@ -230,6 +230,7 @@ def profile_cache_fingerprint(
         algorithm_version=_PROFILE_CACHE_ALGORITHM_VERSION,
         parameters={
             **selection.parameters(),
+            "quantity_version": get_variable_spec(selection.variable).version,
             "line": line.name,
         },
         inputs=[input_fingerprint, line.sampling.fingerprint()],

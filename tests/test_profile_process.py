@@ -4,12 +4,14 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 
 import numpy as np
 import pytest
 
+import d3dplot.analyses.profile.process as profile_process
 import d3dplot.variables.line_crossings_cache as crossings_cache
 from d3dplot import __version__
 from d3dplot.analyses.profile.process import (
@@ -31,7 +33,7 @@ from d3dplot.store import OutputLayout, OutputWriteGuard, initialize_output_root
 from d3dplot.variables.engine import QuantityEngine
 from d3dplot.variables.line_crossings_cache import Polyline
 from d3dplot.variables.line_sampling import LineTopology
-from d3dplot.variables.registry import VariableSpec
+from d3dplot.variables.registry import VariableSpec, get_variable_spec
 
 _TIMES = [datetime(2021, 1, 1, hour, tzinfo=UTC) for hour in (0, 1, 2)]
 _LINE_XY = np.array([[0.25, 0.5], [1.75, 0.5]])
@@ -99,6 +101,28 @@ def guard(tmp_path: Path) -> OutputWriteGuard:
 @pytest.fixture
 def layout(guard: OutputWriteGuard) -> OutputLayout:
     return OutputLayout(guard.root)
+
+
+@pytest.mark.unit
+def test_profile_cache_changes_with_quantity_version(
+    monkeypatch: pytest.MonkeyPatch, layout: OutputLayout, guard: OutputWriteGuard
+) -> None:
+    line = prepare_profile_line("a", _LINE_XY, _square_topology(2, 2), layout, guard)
+    selection = ProfileSelection(variable="dm")
+    args = {
+        "input_fingerprint": "input",
+        "selection": selection,
+        "line": line,
+        "time": _TIMES[0],
+    }
+    original = profile_cache_fingerprint(**args)
+    monkeypatch.setattr(
+        profile_process,
+        "get_variable_spec",
+        lambda name: replace(get_variable_spec(name), version="next"),
+    )
+
+    assert profile_cache_fingerprint(**args) != original
 
 
 @pytest.mark.unit

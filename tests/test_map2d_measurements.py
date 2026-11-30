@@ -249,6 +249,65 @@ def test_raster_mosaic_aligns_shifted_tiles_applies_factors_and_caches(
     assert_inputs_unchanged(before, (catalogue_path, first, second))
 
 
+@pytest.mark.parametrize("old_first", [True, False])
+def test_measurement_mosaic_uses_only_nearest_survey_and_ties_choose_earlier(
+    tmp_path: Path, old_first: bool
+) -> None:
+    old = tmp_path / "inputs" / "old.tif"
+    first = tmp_path / "inputs" / "first.tif"
+    second = tmp_path / "inputs" / "second.tif"
+    catalogue_path = tmp_path / "inputs" / "measurements.csv"
+    _write_raster(old, np.array([[9.0, 9.0]]), left=0, top=1)
+    _write_raster(first, np.array([[1.0]]), left=0, top=1)
+    _write_raster(second, np.array([[2.0]]), left=1, top=1)
+    old_row = "2021-01-01T00:00:00Z,old.tif,1\n"
+    new_rows = "2021-01-03T00:00:00Z,first.tif,1\n2021-01-03T00:00:00Z,second.tif,1\n"
+    rows = old_row + new_rows if old_first else new_rows + old_row
+    catalogue_path.write_text("time,file,factor\n" + rows, encoding="utf-8")
+    layout, guard = _output(tmp_path)
+    settings = MapMeasurementsConfig.model_validate(
+        {
+            "catalogue": catalogue_path,
+            "time_tolerance": "3 days",
+            "spatial_margin_m": 0,
+            "mosaic": "first",
+        }
+    )
+    catalogue = inspect_map_catalogue(
+        catalogue_path, PathsConfig(), layout, guard, time_zone=None
+    )
+    messages: list[str] = []
+    nearest = prepare_map_measurement(
+        catalogue,
+        settings,
+        datetime(2021, 1, 2, 18, tzinfo=UTC),
+        (0.0, 2.0, 0.0, 1.0),
+        _CRS,
+        layout,
+        guard,
+        diagnostic=messages.append,
+    )
+    tied = prepare_map_measurement(
+        catalogue,
+        settings,
+        datetime(2021, 1, 2, tzinfo=UTC),
+        (0.0, 2.0, 0.0, 1.0),
+        _CRS,
+        layout,
+        guard,
+    )
+
+    assert nearest is not None
+    assert tied is not None
+    np.testing.assert_array_equal(nearest.values, [[1.0, 2.0]])
+    np.testing.assert_array_equal(tied.values, [[9.0, 9.0]])
+    assert nearest.mean_time == datetime(2021, 1, 3, tzinfo=UTC)
+    assert tied.mean_time == datetime(2021, 1, 1, tzinfo=UTC)
+    assert any(
+        "first.tif" in message and "old.tif" not in message for message in messages
+    )
+
+
 def test_measurement_requires_model_crs(tmp_path: Path) -> None:
     raster = tmp_path / "inputs" / "value.tif"
     catalogue_path = tmp_path / "inputs" / "measurements.csv"
