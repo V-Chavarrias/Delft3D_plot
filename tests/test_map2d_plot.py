@@ -19,6 +19,7 @@ from rasterio.transform import from_origin
 
 from _input_snapshot import assert_inputs_unchanged, snapshot_inputs
 from d3dplot import __version__
+from d3dplot.analyses.map2d import plot as map2d_plot
 from d3dplot.analyses.map2d.config import Map2DConfig
 from d3dplot.analyses.map2d.plot import (
     Map2DPlotError,
@@ -451,6 +452,38 @@ def test_plot_map2d_is_pixel_identical_when_fresh(
                 first_pixels[path],
             )
             assert image.info["figure_fingerprint"]
+
+
+@pytest.mark.unit
+def test_plot_map2d_rebuilds_figures_from_the_previous_limits_algorithm(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project, analysis, source = _project_and_source(
+        tmp_path,
+        values=((1.0, 2.0),),
+        map_overrides={
+            "color_limits": {"water_depth": {"value": [[5.0, None]]}},
+        },
+    )
+    fingerprint = map2d_plot.fingerprint_artifact
+
+    def previous_algorithm(**kwargs: Any) -> str:
+        if kwargs.get("algorithm_version") == "map2d-plot-5":
+            kwargs["algorithm_version"] = "map2d-plot-4"
+        return fingerprint(**kwargs)
+
+    monkeypatch.setattr(map2d_plot, "fingerprint_artifact", previous_algorithm)
+    old = plot_map2d_group(project, analysis, source, "water_depth", "value")
+    monkeypatch.setattr(map2d_plot, "fingerprint_artifact", fingerprint)
+    rebuilt = plot_map2d_group(project, analysis, source, "water_depth", "value")
+    reused = plot_map2d_group(project, analysis, source, "water_depth", "value")
+
+    assert old.output_paths
+    assert rebuilt.output_paths == old.output_paths
+    assert reused.reused_paths == rebuilt.output_paths
+    assert any(
+        "Adjusted automatic map color upper limit" in m for m in rebuilt.messages
+    )
 
 
 @pytest.mark.unit

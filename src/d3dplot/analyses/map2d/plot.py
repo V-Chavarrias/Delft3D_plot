@@ -623,7 +623,7 @@ def plot_map2d_group(
                         kind="figure",
                         schema_version=CACHE_SCHEMA_VERSION,
                         tool_version=__version__,
-                        algorithm_version="map2d-plot-4",
+                        algorithm_version="map2d-plot-5",
                         parameters={
                             "analysis": analysis.model_dump(mode="json"),
                             "comparison": comparison,
@@ -701,6 +701,7 @@ def plot_map2d_group(
                             y_label=y_axis_label,
                             initial_limits=limits,
                             decorations=decorations,
+                            diagnostic=report,
                             measurement_panel=show_measurements,
                             velocity_scale=velocity_scale,
                         )

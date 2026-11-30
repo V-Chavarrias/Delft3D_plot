@@ -1400,6 +1400,7 @@ def _plot_diagnostics(
                     ).text,
                     initial_limits=_map_limits(analysis, "rkm"),
                     decorations=decorations,
+                    diagnostic=report,
                 )
                 _draw_region_outline(active_view.axes, prepared)
                 _draw_cut_lines(active_view.axes, prepared)
@@ -1669,7 +1670,7 @@ def _diagnostic_fingerprint(
         kind="figure",
         schema_version=CACHE_SCHEMA_VERSION,
         tool_version=__version__,
-        algorithm_version="river-km-diagnostic-1",
+        algorithm_version="river-km-diagnostic-2",
         parameters={
             "analysis": analysis.model_dump(mode="json"),
             "bounds": list(bounds),

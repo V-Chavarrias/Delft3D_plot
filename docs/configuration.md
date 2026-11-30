@@ -87,7 +87,10 @@ default avoids thousands of network-file opens for large SMT runs.
 Map drawing options belong to the shared `map` block. In particular, use
 `map.render` (`polygons`, `raster`, or `auto`) for map rendering. Global figure
 style is configured under `figure`; analysis-level values override only the
-fields explicitly set there.
+fields explicitly set there. Automatic map colour limits use only the faces
+visible in each extent. For a one-sided limit such as `[5, null]`, if all
+visible values fall below the configured bound, the automatic bound is extended
+slightly beyond it; the adjustment is recorded in the diagnostic log.
 
 Set `movie: {total_duration_s: 40}` on a `map2d` analysis to write one MP4 for each
 subject, variable, comparison, extent, and colour-limit set, lasting 40 s in total.

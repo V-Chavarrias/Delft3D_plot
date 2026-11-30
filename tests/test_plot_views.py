@@ -8,14 +8,81 @@ from datetime import UTC, datetime, timedelta
 import matplotlib.pyplot as plt
 import numpy as np
 import pytest
+import xugrid as xu
 from matplotlib import dates as mdates
 from matplotlib.figure import Figure
 
-from d3dplot.config.figure import FigureConfig
+from d3dplot.config.figure import FigureConfig, MapViewConfig
 from d3dplot.plotting.colormaps import resolve_colormap
-from d3dplot.plotting.views.extents import valid_face_nodes
+from d3dplot.plotting.views.extents import ExtentWindow, valid_face_nodes
 from d3dplot.plotting.views.line import LineView
+from d3dplot.plotting.views.map import MapView, _resolved_limits
 from d3dplot.plotting.views.space_time import SpaceTimeView
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("render", ["polygons", "raster"])
+def test_map_automatic_limits_follow_visible_faces_on_create_and_update(
+    render: str,
+) -> None:
+    grid = xu.Ugrid2d(
+        node_x=np.array([0, 1, 2, 3, 0, 1, 2, 3], dtype=float),
+        node_y=np.array([0, 0, 0, 0, 1, 1, 1, 1], dtype=float),
+        fill_value=-1,
+        face_node_connectivity=np.array([[0, 1, 5, 4], [1, 2, 6, 5], [2, 3, 7, 6]]),
+    )
+    window = ExtentWindow(0, "zoom", (0.0, 2.0, 0.0, 1.0), np.array([0, 1]), "fp")
+    messages: list[str] = []
+    view = MapView.create(
+        grid,
+        window,
+        np.array([1.0, 2.0, 1000.0]),
+        map_config=MapViewConfig(render=render),
+        figure_config=FigureConfig(),
+        colormap="viridis",
+        colorbar_label="value",
+        diagnostic=messages.append,
+    )
+
+    assert view.mappable.get_clim() == pytest.approx((1.0, 2.0))
+    view.update(np.array([3.0, 4.0, -1000.0]))
+    assert view.mappable.get_clim() == pytest.approx((3.0, 4.0))
+    view.update(np.array([1.0, 2.0, 1000.0]), limits=(5.0, None))
+    assert view.mappable.get_clim()[0] == 5.0
+    assert view.mappable.get_clim()[1] > 5.0
+    view.figure.canvas.draw()
+    assert view.mappable.get_clim()[0] == 5.0
+    view.update(np.array([1.0, 2.0, 1000.0]), limits=(None, -5.0))
+    assert view.mappable.get_clim()[0] < -5.0
+    assert view.mappable.get_clim()[1] == -5.0
+    view.figure.canvas.draw()
+    assert view.mappable.get_clim()[1] == -5.0
+    assert "Adjusted automatic map color upper limit" in messages[0]
+    assert "Adjusted automatic map color lower limit" in messages[1]
+    plt.close(view.figure)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("values", "limits", "bound_index", "bound"),
+    [
+        ([1.0, 2.0], (5.0, None), 0, 5.0),
+        ([1.0, 2.0], (None, -5.0), 1, -5.0),
+        ([5.0], (5.0, None), 0, 5.0),
+        ([np.nan], (5.0, None), 0, 5.0),
+        ([np.nan], (None, -5.0), 1, -5.0),
+    ],
+)
+def test_map_one_sided_limits_preserve_configured_bound(
+    values: list[float],
+    limits: tuple[float | None, float | None],
+    bound_index: int,
+    bound: float,
+) -> None:
+    resolved = _resolved_limits(np.asarray(values), limits)
+
+    assert resolved[0] < resolved[1]
+    assert resolved[bound_index] == bound
 
 
 def test_face_connectivity_masks_normalized_and_declared_padding() -> None:

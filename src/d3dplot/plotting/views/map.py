@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from importlib import import_module
 from typing import Any, Literal
@@ -56,6 +57,7 @@ class MapView:
     visible_faces: _Array
     n_faces: int
     velocity: Quiver | None = None
+    diagnostic: Callable[[str], None] | None = None
 
     @classmethod
     def create(
@@ -74,6 +76,7 @@ class MapView:
         decorations: MapDecorations | None = None,
         measurement_panel: bool = False,
         velocity_scale: float | None = None,
+        diagnostic: Callable[[str], None] | None = None,
     ) -> MapView:
         if window.faces.size == 0:
             raise MapViewError(f"Extent {window.name!r} contains no visible faces.")
@@ -216,6 +219,7 @@ class MapView:
             visible_faces=np.asarray(window.faces, dtype=np.int64),
             n_faces=grid.n_face,
             velocity=velocity,
+            diagnostic=diagnostic,
         )
         view.update(values, limits=initial_limits)
         return view
@@ -271,7 +275,9 @@ class MapView:
                 self.measurement_artist.set_data(measurement.values)
                 self.measurement_artist.set_extent(image_extent)
             self.measurement_artist.set_clim(
-                *_resolved_limits(measurement.values, limits)
+                *_resolved_limits(
+                    measurement.values, limits, diagnostic=self.diagnostic
+                )
             )
         elif kind == "polygons":
             polygons, values = _measurement_polygons(measurement)
@@ -286,7 +292,9 @@ class MapView:
             else:
                 self.measurement_artist.set_verts(polygons)
             self.measurement_artist.set_array(values)
-            self.measurement_artist.set_clim(*_resolved_limits(values, limits))
+            self.measurement_artist.set_clim(
+                *_resolved_limits(values, limits, diagnostic=self.diagnostic)
+            )
         else:
             raise MapViewError(f"Unknown measurement render kind {kind!r}.")
         axes.set_title(title)
@@ -312,7 +320,9 @@ class MapView:
             if not isinstance(self.mappable, AxesImage):
                 raise MapViewError("Raster render mode has an invalid image artist.")
             self.mappable.set_data(image_values)
-        lower, upper = _resolved_limits(face_values, limits)
+        lower, upper = _resolved_limits(
+            face_values[self.visible_faces], limits, diagnostic=self.diagnostic
+        )
         self.mappable.set_clim(lower, upper)
         if title is not None:
             self.axes.set_title(title)
@@ -466,6 +476,8 @@ def _image_extent(
 def _resolved_limits(
     values: _Array,
     limits: tuple[float | None, float | None] | None,
+    *,
+    diagnostic: Callable[[str], None] | None = None,
 ) -> tuple[float, float]:
     if limits is None or limits == (None, None):
         finite = values[np.isfinite(values)]
@@ -486,6 +498,22 @@ def _resolved_limits(
             if configured_upper is not None
             else (float(np.max(finite)) if finite.size else 1.0)
         )
+        if lower >= upper and configured_lower is not None and configured_upper is None:
+            padding = max(abs(lower) * 1.0e-6, 1.0e-12)
+            if diagnostic is not None:
+                diagnostic(
+                    f"Adjusted automatic map color upper limit above configured "
+                    f"lower limit {lower:g}."
+                )
+            return lower, lower + padding
+        if lower >= upper and configured_lower is None and configured_upper is not None:
+            padding = max(abs(upper) * 1.0e-6, 1.0e-12)
+            if diagnostic is not None:
+                diagnostic(
+                    f"Adjusted automatic map color lower limit below configured "
+                    f"upper limit {upper:g}."
+                )
+            return upper - padding, upper
     if lower == upper:
         padding = max(abs(lower) * 1.0e-6, 1.0e-12)
         return lower - padding, upper + padding
