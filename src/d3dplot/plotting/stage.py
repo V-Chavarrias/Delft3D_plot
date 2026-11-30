@@ -305,6 +305,9 @@ def plot_map2d_stage(
                         analysis_index=analysis_index,
                         provenance_path=provenance_path,
                         only_output_path=only_output_path,
+                        only_extent_index=(
+                            target.extent_index if target is not None else None
+                        ),
                     )
                     outputs.extend(result.output_paths)
                     reused.extend(result.reused_paths)

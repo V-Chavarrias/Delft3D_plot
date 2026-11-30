@@ -177,10 +177,15 @@ def plot_map2d_group(
     analysis_index: int = 0,
     provenance_path: Path | None = None,
     only_output_path: Path | None = None,
+    only_extent_index: int | None = None,
 ) -> Map2DPlotResult:
     """Plot one variable/comparison group without reopening model output."""
     if isinstance(analysis_index, bool) or analysis_index < 0:
         raise ValueError("analysis_index cannot be negative.")
+    if only_extent_index is not None and (
+        isinstance(only_extent_index, bool) or only_extent_index < 0
+    ):
+        raise ValueError("only_extent_index cannot be negative.")
     target_output_path = (
         only_output_path.resolve(strict=False) if only_output_path is not None else None
     )
@@ -402,7 +407,14 @@ def plot_map2d_group(
             "quantity",
         )
         matched_frame_index = 0
-        for frame in source.frames:
+        for plot_window, frame_index, frame in (
+            (window, frame_index, frame)
+            for window in extent_set.windows
+            if only_extent_index is None or window.index == only_extent_index
+            for frame_index, frame in enumerate(source.frames)
+        ):
+            if frame_index == 0:
+                matched_frame_index = 0
             paired_reference = reference_frames.get(frame.match_key)
             if uses_reference and paired_reference is None:
                 continue
@@ -507,7 +519,7 @@ def plot_map2d_group(
                     analysis.velocity_vectors,
                 )
 
-            for window in extent_set.windows:
+            for window in (plot_window,):
                 if window.faces.size == 0:
                     report(
                         f"V-PLOT-001: extent {window.name!r} contains no visible "

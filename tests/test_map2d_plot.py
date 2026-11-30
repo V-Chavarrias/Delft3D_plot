@@ -474,6 +474,64 @@ def test_plot_map2d_is_pixel_identical_when_fresh(
 
 
 @pytest.mark.unit
+def test_plot_map2d_reuses_one_template_per_extent_across_frames(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    project, analysis, source = _project_and_source(
+        tmp_path,
+        values=((1.0, 2.0), (3.0, 4.0)),
+        map_overrides={
+            "extents": [
+                (0.0, 1.0, 0.0, 1.0),
+                (1.0, 2.0, 0.0, 1.0),
+            ],
+        },
+    )
+    created_views = 0
+    create_view = map2d_plot.MapView.create
+
+    def count_views(*args: Any, **kwargs: Any) -> Any:
+        nonlocal created_views
+        created_views += 1
+        return create_view(*args, **kwargs)
+
+    monkeypatch.setattr(map2d_plot.MapView, "create", count_views)
+    result = plot_map2d_group(project, analysis, source, "water_depth", "value")
+
+    extent_count = len(result.output_paths) // len(source.frames)
+    assert len(result.output_paths) == 6
+    assert extent_count == 3
+    assert created_views == extent_count
+
+
+@pytest.mark.unit
+def test_plot_map2d_can_limit_plotting_to_one_extent(tmp_path: Path) -> None:
+    project, analysis, source = _project_and_source(
+        tmp_path,
+        values=((1.0, 2.0), (3.0, 4.0)),
+        map_overrides={
+            "extents": [
+                (0.0, 1.0, 0.0, 1.0),
+                (1.0, 2.0, 0.0, 1.0),
+            ],
+        },
+    )
+
+    result = plot_map2d_group(
+        project,
+        analysis,
+        source,
+        "water_depth",
+        "value",
+        only_extent_index=1,
+    )
+
+    assert len(result.output_paths) == len(source.frames)
+    assert all(path.name.endswith("_e2.png") for path in result.output_paths)
+
+
+@pytest.mark.unit
 def test_plot_map2d_rebuilds_figures_from_the_previous_limits_algorithm(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -681,8 +739,8 @@ def test_plot_map2d_uses_effective_figure_settings_and_rebuilds_for_hooks(
     assert len(result.output_paths) == 4
     assert _HOOK_LINE_COUNTS == [1, 1, 1, 1]
     assert _HOOK_AXES_COUNTS == [2, 2, 2, 2]
-    assert _HOOK_VALUES == [(4.0, 4.0), (4.0, 4.0), (8.0, 8.0), (8.0, 8.0)]
-    assert _HOOK_LIMITS == [(0.0, 2.0), (0.0, 2.0), (0.0, 4.0), (0.0, 4.0)]
+    assert _HOOK_VALUES == [(4.0, 4.0), (8.0, 8.0), (4.0, 4.0), (8.0, 8.0)]
+    assert _HOOK_LIMITS == [(0.0, 2.0), (0.0, 4.0), (0.0, 2.0), (0.0, 4.0)]
     assert _HOOK_MAPPABLE_ZORDERS == [1.0, 1.0, 1.0, 1.0]
     extent_cache_times = {
         path: path.stat().st_mtime_ns
