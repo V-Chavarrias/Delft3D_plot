@@ -27,7 +27,7 @@ from d3dplot.variables.selection import quantity_selection_label
 
 @pytest.mark.unit
 def test_registry_contains_all_v1_raw_and_derived_quantities() -> None:
-    assert len(list_variable_specs(VariableKind.RAW)) == 23
+    assert len(list_variable_specs(VariableKind.RAW)) == 24
     assert len(list_variable_specs(VariableKind.DERIVED)) == 23
     assert get_variable_spec("bed_level").kind is VariableKind.RAW
     assert get_variable_spec("froude_number").kind is VariableKind.DERIVED
@@ -62,6 +62,14 @@ def test_raw_variable_preserves_netcdf_candidate_priority_and_dimensions() -> No
         "mesh1d_flowelem_bl",
     )
     assert layer_fraction.extra_dims == ("nBedLayers", "nSedTot")
+
+
+@pytest.mark.unit
+def test_layered_velocity_alias_is_distinct_from_2d_netcdf_fallback() -> None:
+    assert get_variable_spec("umag_layer").name == "velocity_magnitude_layered"
+    assert get_variable_spec("umag_layer").extra_dims == ("nLayers",)
+    assert get_variable_spec("umag_layer").optional_extra_dims == ()
+    assert get_variable_spec("mesh2d_ucmag").name == "velocity_magnitude"
 
 
 @pytest.mark.unit

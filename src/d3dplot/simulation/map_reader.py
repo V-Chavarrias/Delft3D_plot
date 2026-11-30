@@ -564,6 +564,20 @@ class MapReaderSession:
                 selected_name in dataset.variables for dataset in self._datasets[1:]
             )
 
+    def selected_candidate(self, spec: VariableSpec) -> str | None:
+        """Return the candidate the reader would choose from the first partition."""
+        with _NETCDF4_READ_LOCK:
+            if not self._datasets:
+                return None
+            return next(
+                (
+                    candidate
+                    for candidate in spec.netcdf_candidates
+                    if candidate in self._datasets[0].variables
+                ),
+                None,
+            )
+
     def _dataset_context(
         self, partition: int
     ) -> AbstractContextManager[_NetCDFDataset]:

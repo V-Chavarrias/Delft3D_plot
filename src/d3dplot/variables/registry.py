@@ -86,6 +86,7 @@ class VariableSpec:
     compute: QuantityCompute | None = field(default=None, repr=False, compare=False)
     oriented: bool = False
     optional_extra_dims: tuple[str, ...] = ()
+    non_identifier_candidates: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         if not self.name or self.name != self.name.strip():
@@ -109,6 +110,14 @@ class VariableSpec:
             raise ValueError("Variable dimensions must be non-empty and trimmed.")
         if len(set(self.extra_dims)) != len(self.extra_dims):
             raise ValueError(f"Variable {self.name!r} repeats an extra dimension.")
+        if len({name.casefold() for name in self.non_identifier_candidates}) != len(
+            self.non_identifier_candidates
+        ) or not {name.casefold() for name in self.non_identifier_candidates}.issubset(
+            {name.casefold() for name in self.netcdf_candidates}
+        ):
+            raise ValueError(
+                f"Variable {self.name!r} has invalid non-identifier candidates."
+            )
         if any(
             dimension not in self.extra_dims for dimension in self.optional_extra_dims
         ):
@@ -183,6 +192,7 @@ def _raw_spec(
     aliases: tuple[str, ...] = (),
     extra_dims: tuple[str, ...] = (),
     optional_extra_dims: tuple[str, ...] = (),
+    non_identifier_candidates: tuple[str, ...] = (),
     location: VariableLocation = VariableLocation.FACE,
     oriented: bool = False,
 ) -> VariableSpec:
@@ -194,6 +204,7 @@ def _raw_spec(
         location=location,
         extra_dims=extra_dims,
         optional_extra_dims=optional_extra_dims,
+        non_identifier_candidates=non_identifier_candidates,
         units=units,
         label_key=label_key,
         oriented=oriented,
@@ -246,9 +257,18 @@ VARIABLE_SPECS: Final[tuple[VariableSpec, ...]] = (
     _raw_spec(
         "velocity_magnitude",
         ("mesh2d_ucmaga", "mesh2d_ucmag", "mesh1d_ucmag"),
-        aliases=("umag", "umag_layer"),
+        aliases=("umag",),
         extra_dims=("nLayers",),
         optional_extra_dims=("nLayers",),
+        units="m/s",
+        label_key="velocity_magnitude",
+    ),
+    _raw_spec(
+        "velocity_magnitude_layered",
+        ("mesh2d_ucmag",),
+        aliases=("umag_layer",),
+        extra_dims=("nLayers",),
+        non_identifier_candidates=("mesh2d_ucmag",),
         units="m/s",
         label_key="velocity_magnitude",
     ),
@@ -463,9 +483,10 @@ VARIABLE_SPECS: Final[tuple[VariableSpec, ...]] = (
     ),
     _derived_spec(
         "velocity_magnitude_layer_mean",
-        ("velocity_magnitude",),
+        ("velocity_magnitude_layered",),
         units="m/s",
         label_key="velocity_magnitude",
+        version="2",
         compute=velocity_magnitude_layer_mean,
     ),
     _derived_spec(
@@ -633,7 +654,17 @@ def _build_registry(
         if spec.name in by_name:
             raise ValueError(f"Duplicate canonical variable name {spec.name!r}.")
         by_name[spec.name] = spec
-        for identifier in (spec.name, *spec.aliases, *spec.netcdf_candidates):
+        excluded = {name.casefold() for name in spec.non_identifier_candidates}
+        identifiers = (
+            spec.name,
+            *spec.aliases,
+            *(
+                name
+                for name in spec.netcdf_candidates
+                if name.casefold() not in excluded
+            ),
+        )
+        for identifier in identifiers:
             normalized = identifier.casefold()
             registered = by_identifier.get(normalized)
             if registered is not None and registered is not spec:
@@ -744,6 +775,8 @@ def render_variable_catalogue() -> str:
         "",
         "Names, Matlab aliases, and registered NetCDF candidates are resolved",
         "case-insensitively. Candidate spellings below are preserved for file reads.",
+        "Where candidates are shared, use the canonical name or Matlab alias to",
+        "select the intended quantity.",
         "Derived dependencies include required, optional, and alternative inputs.",
         "Registered computation callbacks run through the shared quantity engine.",
         "",

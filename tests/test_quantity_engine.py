@@ -13,7 +13,7 @@ import numpy as np
 import pytest
 
 from d3dplot.simulation import discover_simulation, inspect_simulation
-from d3dplot.simulation.map_reader import MapReader, MapReadResult
+from d3dplot.simulation.map_reader import MapReader, MapReaderError, MapReadResult
 from d3dplot.simulation.time_axis import TimeAxis, TimeEntry
 from d3dplot.store import OutputLayout
 from d3dplot.variables.context import QuantityContext, QuantityRequest
@@ -50,6 +50,12 @@ class _MemoryMapSession:
 
     def has_variable(self, spec: VariableSpec) -> bool:
         return any(candidate in self._values for candidate in spec.netcdf_candidates)
+
+    def selected_candidate(self, spec: VariableSpec) -> str | None:
+        return next(
+            (name for name in spec.netcdf_candidates if name in self._values),
+            None,
+        )
 
     def read(
         self,
@@ -216,6 +222,44 @@ def test_engine_computes_layer_mean_velocity_and_chloride_mass() -> None:
 
     np.testing.assert_allclose(velocity, [2.0, 4.0])
     np.testing.assert_allclose(chloride, [4.0, 2.0])
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("names", [("umag", "umag_layer"), ("umag_layer", "umag")])
+def test_layered_velocity_uses_3d_field_when_depth_average_is_present(
+    names: tuple[str, str],
+) -> None:
+    session = _MemoryMapSession(
+        {
+            "mesh2d_ucmaga": np.array([10.0, 20.0]),
+            "mesh2d_ucmag": np.array([[1.0, 3.0], [2.0, 6.0]]),
+        }
+    )
+    quantities = QuantityEngine().at_time(session, _entry(), QuantityContext())
+
+    expected = {"umag": [10.0, 20.0], "umag_layer": [[1.0, 3.0], [2.0, 6.0]]}
+    for name in names:
+        np.testing.assert_array_equal(quantities.get(name), expected[name])
+    np.testing.assert_array_equal(
+        quantities.get("velocity_magnitude_layer_mean"), [2.0, 4.0]
+    )
+    np.testing.assert_array_equal(
+        quantities.get(QuantityRequest("umag_layer", vertical="top")), [1.0, 2.0]
+    )
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("names", [("umag", "umag_layer"), ("umag_layer", "umag")])
+def test_velocity_fallback_and_layered_quantity_share_a_single_read(
+    names: tuple[str, str],
+) -> None:
+    raw = np.array([[1.0, 3.0], [2.0, 6.0]])
+    session = _MemoryMapSession({"mesh2d_ucmag": raw})
+    quantities = QuantityEngine().at_time(session, _entry(), QuantityContext())
+
+    for name in names:
+        np.testing.assert_array_equal(quantities.get(name), raw)
+    assert sum(session.read_counts.values()) == 1
 
 
 @pytest.mark.unit
@@ -684,12 +728,16 @@ def test_all_2d_quantities_match_synthetic_analytic_values(
                 quantities.get(f"d{percentile}")[face, 0],
                 expected[f"d{percentile}"],
             )
+        with pytest.raises(MapReaderError) as error:
+            quantities.get("umag_layer")
+        assert error.value.issue.code == "V-VAR-004"
 
 
 @pytest.mark.integration
 def test_three_dimensional_plain_fm_quantities_match_analytic_fields(
     synthetic_case: Any,
     tmp_path: Any,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     simulation, report = discover_simulation(synthetic_case / "simulations" / "fm_3d")
     assert simulation is not None
@@ -711,6 +759,14 @@ def test_three_dimensional_plain_fm_quantities_match_analytic_fields(
     )
     reader = MapReader(simulation, inspection.merge_plan_path)
     with reader.session(entry.subrun) as map_session:
+        read_names: list[str] = []
+        original_read = map_session.read
+
+        def capture_read(spec: VariableSpec, **kwargs: Any) -> MapReadResult:
+            read_names.append(spec.name)
+            return original_read(spec, **kwargs)
+
+        monkeypatch.setattr(map_session, "read", capture_read)
         quantities = QuantityEngine().at_time(map_session, entry, context)
         velocity = quantities.get("velocity_magnitude_layer_mean")
         chloride = quantities.get("chloride_mass")
@@ -719,8 +775,17 @@ def test_three_dimensional_plain_fm_quantities_match_analytic_fields(
         residence_surface = quantities.get("residence_time_surface")
         water_depth = quantities.get("water_depth")
         velocity_raw = quantities.get("velocity_magnitude")
+        layered = quantities.get("umag_layer")
 
     face = int(np.flatnonzero(water_depth > 0.05)[0])
+    np.testing.assert_allclose(layered, velocity_raw)
+    assert (
+        sum(
+            name in {"velocity_magnitude", "velocity_magnitude_layered"}
+            for name in read_names
+        )
+        == 1
+    )
     np.testing.assert_allclose(
         velocity[face],
         np.mean(velocity_raw[face]),

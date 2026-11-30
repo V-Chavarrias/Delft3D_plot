@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import logging
+from collections import Counter
 from collections.abc import Iterable, Sequence
 from importlib import import_module
 from importlib.metadata import entry_points
@@ -126,6 +127,15 @@ class QuantityEngine:
         if specs is None and load_plugins:
             registered_specs += load_quantity_plugins()
         self._by_name, self._by_identifier = _build_registry(registered_specs)
+        candidate_counts = Counter(
+            candidate
+            for spec in registered_specs
+            if spec.kind is VariableKind.RAW
+            for candidate in spec.netcdf_candidates
+        )
+        self._shared_candidates = frozenset(
+            candidate for candidate, count in candidate_counts.items() if count > 1
+        )
         self._sampling_plans: dict[str, SamplingPlan] = {}
 
     def at_time(
@@ -178,6 +188,7 @@ class QuantityTimeSession:
         self._entry = entry
         self._context = context
         self._raw_cache: dict[str, _Array] = {}
+        self._raw_by_candidate: dict[str, tuple[VariableSpec, _Array]] = {}
         self._quantity_cache: dict[
             tuple[str, tuple[object, ...], bool],
             _Array,
@@ -405,6 +416,34 @@ class QuantityTimeSession:
                 self._entry.time_index,
             )
             return cached
+        candidate: str | None = None
+        select_candidate = getattr(self._map_session, "selected_candidate", None)
+        if callable(select_candidate) and any(
+            name in self._engine._shared_candidates for name in spec.netcdf_candidates
+        ):
+            candidate = select_candidate(spec)
+            existing = self._raw_by_candidate.get(candidate) if candidate else None
+            if existing is not None:
+                cached_spec, cached_values = existing
+                if (
+                    cached_spec.location == spec.location
+                    and cached_spec.extra_dims == spec.extra_dims
+                    and cached_spec.oriented == spec.oriented
+                    and (
+                        cached_spec.optional_extra_dims == spec.optional_extra_dims
+                        or cached_values.ndim == 1 + len(spec.extra_dims)
+                    )
+                ):
+                    self._raw_cache[spec.name] = cached_values
+                    _logger.info(
+                        "Reusing raw candidate cache: variable=%s; candidate=%s; "
+                        "subrun=%d; time_index=%d",
+                        spec.name,
+                        candidate,
+                        self._entry.subrun,
+                        self._entry.time_index,
+                    )
+                    return cached_values
         _logger.info(
             "Starting raw variable read: variable=%s; subrun=%d; time_index=%d; "
             "local_index=%d",
@@ -444,6 +483,8 @@ class QuantityTimeSession:
             )
         self.issues.extend(result.issues)
         self._raw_cache[spec.name] = values
+        if candidate is not None:
+            self._raw_by_candidate[candidate] = (spec, values)
         _logger.info(
             "Finished raw variable read: variable=%s; subrun=%d; time_index=%d; "
             "shape=%s",

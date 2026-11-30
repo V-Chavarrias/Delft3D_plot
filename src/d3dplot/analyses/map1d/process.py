@@ -251,6 +251,13 @@ class Map1DMapSession:
             candidate in self.dataset.variables for candidate in spec.netcdf_candidates
         )
 
+    def selected_candidate(self, spec: VariableSpec) -> str | None:
+        """Return the candidate the reader would choose."""
+        return next(
+            (name for name in spec.netcdf_candidates if name in self.dataset.variables),
+            None,
+        )
+
     def read(
         self,
         spec: VariableSpec,

@@ -136,7 +136,7 @@ def velocity_magnitude_layer_mean(
 ) -> _Array:
     """Return the arithmetic mean of velocity magnitude over retained layers."""
     del context, request
-    values = np.asarray(inputs["velocity_magnitude"], dtype=np.float64)
+    values = np.asarray(inputs["velocity_magnitude_layered"], dtype=np.float64)
     if values.ndim == 1:
         return values
     return np.mean(values, axis=1)

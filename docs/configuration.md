@@ -63,6 +63,12 @@ Explicit vertical layers use Matlab-style one-based numbers. Set `layers: [1]`
 under `vertical` to select the top bed layer. Layer numbers are converted to
 zero-based NetCDF array indices internally.
 
+For 3D water-column velocity, `umag_layer` (or
+`velocity_magnitude_layered`) reads `mesh2d_ucmag` per water layer. `umag`
+prefers the depth-averaged `mesh2d_ucmaga` and retains its existing
+`mesh2d_ucmag` fallback. The direct name `mesh2d_ucmag` retains its existing
+resolution; use `umag_layer` to require a water-layer dimension.
+
 `time_zone` accepts a fixed UTC offset such as `+01:00`; it is used only when
 the map time units have no offset and the MDU does not explicitly set `Tzone`.
 Map time units take precedence over explicit MDU `Tzone`, which takes
