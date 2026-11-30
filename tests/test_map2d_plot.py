@@ -58,6 +58,13 @@ _HOOK_MEASUREMENT_AXES: list[bool] = []
 _HOOK_SHARED_MEASUREMENT_LIMITS: list[tuple[float, float, float, float] | None] = []
 _HOOK_MAP_APPEARANCES: list[tuple[str, str]] = []
 _HOOK_QUIVERS: list[tuple[float, tuple[float, ...], tuple[float, ...]]] = []
+_HOOK_FAILURE_FIGURES: list[Any] = []
+
+
+def _fail_first_plot_hook(figure: Any, context: Any) -> None:
+    _HOOK_FAILURE_FIGURES.append(figure)
+    if len(_HOOK_FAILURE_FIGURES) == 1:
+        raise RuntimeError("intentional hook failure")
 
 
 @pytest.mark.unit
@@ -710,6 +717,42 @@ def test_plot_map2d_uses_effective_figure_settings_and_rebuilds_for_hooks(
     )
     assert rebuilt.reused_paths == ()
     assert len(rebuilt.output_paths) == 4
+
+
+@pytest.mark.unit
+def test_failing_map2d_hook_skips_figure_rebuilds_and_continues(
+    tmp_path: Path,
+) -> None:
+    _HOOK_FAILURE_FIGURES.clear()
+    project, analysis, source = _project_and_source(
+        tmp_path,
+        values=((1.0, 2.0), (3.0, 4.0)),
+        figure_overrides={"hooks_mode": "per_image"},
+        movie_overrides={"duration_s": 0.5},
+        hooks=[f"{__name__}:_fail_first_plot_hook"],
+    )
+    messages: list[str] = []
+
+    result = plot_map2d_group(
+        project,
+        analysis,
+        source,
+        "water_depth",
+        "value",
+        diagnostic=messages.append,
+    )
+
+    assert len(result.output_paths) == 1
+    assert result.output_paths[0].name.startswith("20210102")
+    assert _HOOK_FAILURE_FIGURES[0] is not _HOOK_FAILURE_FIGURES[1]
+    assert result.movie_paths == ()
+    assert any(
+        "ERROR: V-HOOK-001" in message
+        and "intentional hook failure" in message
+        and "Traceback" in message
+        for message in messages
+    )
+    assert any("Movie omitted" in message for message in messages)
 
 
 @pytest.mark.unit

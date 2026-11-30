@@ -1233,6 +1233,16 @@ def _run_plot_stage(
     target_path: Path | None = None,
 ) -> PlotStageResult:
     def execute(diagnostic_log: DiagnosticLog | None) -> PlotStageResult:
+        def log_map2d_diagnostic(message: str) -> None:
+            if diagnostic_log is None:
+                return
+            if message.startswith("ERROR: "):
+                diagnostic_log.error(message.removeprefix("ERROR: ").lstrip())
+            elif message.startswith("WARNING: "):
+                diagnostic_log.warning(message.removeprefix("WARNING: ").lstrip())
+            else:
+                diagnostic_log.info(message)
+
         try:
             selected_analysis_name = analysis_name
             if target is not None:
@@ -1260,15 +1270,18 @@ def _run_plot_stage(
                 fresh_figures=fresh_figures,
                 target=target,
                 target_path=target_path,
-                diagnostic=(
-                    diagnostic_log.info if diagnostic_log is not None else None
-                ),
+                diagnostic=log_map2d_diagnostic if diagnostic_log is not None else None,
             )
             if diagnostic_log is not None:
+                hook_failures = sum(
+                    message.startswith("ERROR: V-HOOK-001: Figure hook ")
+                    for message in map_result.messages
+                )
                 diagnostic_log.info(
                     "Finished map2d plotting stage: "
                     f"written={len(map_result.output_paths)}; "
-                    f"reused={len(map_result.reused_paths)}."
+                    f"reused={len(map_result.reused_paths)}; "
+                    f"hook_failures={hook_failures}."
                 )
             if target is None:
                 if diagnostic_log is not None:

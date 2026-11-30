@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import inspect
+import traceback
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, tzinfo
@@ -234,6 +235,7 @@ def plot_map2d_group(
     movies: list[Path] = []
     reused_movies: list[Path] = []
     movie_frames: dict[tuple[int, int], list[tuple[datetime, Path]]] = {}
+    failed_movie_groups: set[tuple[int, int]] = set()
 
     def report(message: str) -> None:
         messages.append(message)
@@ -591,10 +593,6 @@ def plot_map2d_group(
                         and output_path.resolve(strict=False) != target_output_path
                     ):
                         continue
-                    if analysis.movie is not None and target_output_path is None:
-                        movie_frames.setdefault((window.index, color_index), []).append(
-                            (output_time, output_path)
-                        )
                     data_fingerprints = [current_fingerprint]
                     if reference_fingerprint is not None:
                         data_fingerprints.append(reference_fingerprint)
@@ -664,6 +662,10 @@ def plot_map2d_group(
                     )
                     if decision.action == "reuse":
                         reused.append(output_path)
+                        if analysis.movie is not None and target_output_path is None:
+                            movie_frames.setdefault(
+                                (window.index, color_index), []
+                            ).append((output_time, output_path))
                         report(f"Reused figure {output_path}.")
                         if decision.warning is not None:
                             report(f"WARNING: {decision.warning}")
@@ -794,6 +796,7 @@ def plot_map2d_group(
                         if hooks and figure_config.hooks_mode == "per_image"
                         else None
                     )
+                    hook_failed = False
                     try:
                         finalize_figure(
                             view.figure,
@@ -806,12 +809,22 @@ def plot_map2d_group(
                             close=False,
                         )
                     except FigureHookError as error:
-                        raise Map2DPlotError("V-HOOK-001", str(error)) from error
+                        hook_failed = True
+                        if analysis.movie is not None and target_output_path is None:
+                            failed_movie_groups.add((window.index, color_index))
+                        report(f"ERROR: V-HOOK-001: {error}\n{traceback.format_exc()}")
+                        close_figure(view.figure)
+                        view = None
+                        continue
                     finally:
-                        if snapshot is not None:
+                        if snapshot is not None and not hook_failed:
                             snapshot.restore()
                     written.append(output_path)
                     report(f"Saved figure {output_path}.")
+                    if analysis.movie is not None and target_output_path is None:
+                        movie_frames.setdefault((window.index, color_index), []).append(
+                            (output_time, output_path)
+                        )
         if view is not None:
             close_figure(view.figure)
             view = None
@@ -819,6 +832,13 @@ def plot_map2d_group(
             for (extent_index, color_index), ordered_frames in sorted(
                 movie_frames.items()
             ):
+                if (extent_index, color_index) in failed_movie_groups:
+                    report(
+                        "ERROR: V-HOOK-001: Movie omitted for "
+                        f"extent {extent_index} and color limit {color_index}; "
+                        "at least one frame hook failed."
+                    )
+                    continue
                 frame_paths = tuple(
                     path for _, path in sorted(ordered_frames, key=lambda item: item[0])
                 )
