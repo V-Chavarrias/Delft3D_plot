@@ -10,6 +10,7 @@ import netCDF4
 import numpy as np
 import pytest
 
+from d3dplot.analyses.map1d.config import Map1DConfig
 from d3dplot.analyses.map1d.plot import (
     comparison_values,
     create_all_times_view,
@@ -33,10 +34,12 @@ from d3dplot.analyses.map1d.stage import (
     _axis_limit_pairs,
     _display_offset,
     _figure_path,
+    plot_map1d_stage,
+    process_map1d_stage,
 )
 from d3dplot.config import load_config
 from d3dplot.config.figure import FigureConfig
-from d3dplot.config.project import SimulationConfig
+from d3dplot.config.project import OutputConfig, ProjectConfig, SimulationConfig
 from d3dplot.simulation.time_utils import format_hydrodynamic_timestamp
 from d3dplot.store import OutputLayout, initialize_output_root
 from d3dplot.variables.registry import get_variable_spec
@@ -49,6 +52,10 @@ def _write_map1d_map(path: Path) -> None:
         dataset.createDimension("node", 5)
         dataset.createDimension("edge", 3)
         dataset.createDimension("time", 2)
+        time = dataset.createVariable("time", "f8", ("time",))
+        time.units = "seconds since 2021-01-01 00:00:00 +00:00"
+        time.calendar = "standard"
+        time[:] = [0.0, 3600.0]
         branch_id = dataset.createVariable(
             "network1d_branch_id", "S1", ("branch", "branch_name")
         )
@@ -477,3 +484,35 @@ def test_map1d_geometry_cache_is_reused_and_guarded(tmp_path: Path) -> None:
             branch_ids=("A",),
             location="node",
         )
+
+
+@pytest.mark.integration
+def test_map1d_process_stage_writes_caches_and_plot_stage_reuses_them(
+    tmp_path: Path,
+) -> None:
+    simulation_path = tmp_path / "simulation"
+    simulation_path.mkdir()
+    _write_map1d_map(simulation_path / "flow1d_map.nc")
+    analysis = Map1DConfig(
+        variables=["h"],
+        branches=[["A"]],
+        branch_names=["a"],
+        views=["profile"],
+    )
+    project = ProjectConfig(
+        simulations=[SimulationConfig(path=simulation_path, label="run")],
+        analyses=[analysis],
+        output=OutputConfig(root=tmp_path / "generated"),
+    )
+
+    processed = process_map1d_stage(project)
+
+    assert processed.output_paths == ()
+    assert len(processed.cache_paths) == 2
+    assert all(path.is_file() for path in processed.cache_paths)
+
+    plotted = plot_map1d_stage(project)
+
+    assert len(plotted.output_paths) == 2
+    assert all(path.is_file() for path in plotted.output_paths)
+    assert plotted.reused_cache_paths == processed.cache_paths

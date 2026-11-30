@@ -1,6 +1,7 @@
 variable,key
 eta,elevation
 etab,bed_elevation
+bed_level,bed_elevation
 mesh2d_mor_bl,bed_elevation
 dps,bed_elevation
 bl,bed_elevation
@@ -101,6 +102,7 @@ mesh1d_dm,dm
 vicouv,horizontal_viscosity
 thlyr,active_layer_thickness
 lyrfrac,volume_fraction_content_size_frac
+layer_fraction,volume_fraction_content_size_frac
 fs,volume_fraction_content_sand
 fs_t,volume_fraction_content_sand_per_time
 fak,volume_fraction_content_size_frac

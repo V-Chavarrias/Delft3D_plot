@@ -1,6 +1,6 @@
 # Delft3D_plot (Python): Architecture and Implementation Plan
 
-**Current status (2026-11-12, v7.71):** the direct HYDROLIB-core dependency is removed from d3dplot (D121, §15.1b; WP R.0–R.12 done, as recorded in Appendix B). The removal is merged into `main` (`c91d8f0`). The distribution is renamed to `d3dplot` (D44, v7.48) because PyPI rejected `delft3d-plot`. The release candidate `v0.2.0rc0` is tagged locally and not pushed (publishing setup pending). The model-input readers are native; the MDU keyword table is generated from the Deltares specification (D123). The v1 implementation is complete locally for WP 0.1 (HYDROLIB-core, PR [#1278](https://github.com/Deltares/HYDROLIB-core/pull/1278), open, optional upstream work), WP 1.x–4.x, WP 5.2–5.5 and WP 6.1 (map1d). The tool is ready for delivery once the open decisions of §17 are done. Delft3D 4 trim runs are supported for discovery, inspection, map reading and map2d processing (D120, §7.5a); trih/HIS output is read by the HIS analysis (D132; phases A to C implemented locally), and map1d is not. Still open: WP 5.1 acceptance on r209 and Rijn (§13.4, §13.4a), plugin runtime handlers, and SLURM submission. PRF phase 1 (the `LineSampling` core, D114) and phase 2 (`.pli` reading and the persisted crossing-index cache, D116) are implemented locally (§15.7, WP 7.1 and 7.2); the PRF topology is read from the inspection grid file (D117). The `profile` analysis is designed (D118, §7.9b, WP 7.3) with section quantities in its first phase (user decision). Its process core and its stage are implemented locally (WP 7.3, 7.4; D119): profile, space-time and section figures, the CLI `plot` dispatch (the process stage writes caches only and the plot stage renders figures), and tests on the synthetic case. Profile and section figures can be written as movies, one `movie.mp4` per figure folder (D133). Open: figure reuse under `if_changed` (fingerprint, §1241; the stage currently reuses only under `never`), a section run on `fm_3d`, and the crossing-cache benchmark. **Deferred until after the first release (user decision):** the r209 and Rijn acceptance runs, and every review item in §3.1 not marked *Resolved*. The `tools/process_project.py` wrapper is retired: `d3dplot run <config.yml>` and `d3dplot process <config.yml>` take the YAML configuration directly. The `d3dplot prepare` command is removed (D125); `d3dplot inspect` does the same work. The P-drive read-only rule covers development only; the tool's default output may sit on `p:\` (D124). The detailed status log that preceded v7.28 is in the git history of this file.
+**Current status (2026-11-30, v7.74):** the direct HYDROLIB-core dependency is removed from d3dplot (D121, §15.1b; WP R.0–R.12 done, as recorded in Appendix B). The removal is merged into `main` (`c91d8f0`). The distribution is renamed to `d3dplot` (D44, v7.48) because PyPI rejected `delft3d-plot`; `v0.2.0` is released on PyPI. The model-input readers are native; the MDU keyword table is generated from the Deltares specification (D123). The v1 implementation is complete locally for WP 0.1 (HYDROLIB-core, PR [#1278](https://github.com/Deltares/HYDROLIB-core/pull/1278), open, optional upstream work), WP 1.x–4.x, WP 5.2–5.5 and WP 6.1 (map1d). The first public release is complete; remaining post-release acceptance and implementation work is listed below. Delft3D 4 trim runs are supported for discovery, inspection, map reading and map2d processing (D120, §7.5a); trih/HIS output is read by the HIS analysis (D132; phases A to C implemented locally), and map1d is not. Still open: WP 5.1 acceptance on r209 and Rijn (§13.4, §13.4a), plugin runtime handlers, and SLURM submission. PRF phase 1 (the `LineSampling` core, D114) and phase 2 (`.pli` reading and the persisted crossing-index cache, D116) are implemented locally (§15.7, WP 7.1 and 7.2); the PRF topology is read from the inspection grid file (D117). The `profile` analysis and section quantities are implemented locally (D118–D119). Its process core and its stage are implemented locally: profile, space-time and section figures, the CLI `plot` dispatch (the process stage writes caches only and the plot stage renders figures), and tests on the synthetic case. Profile and section figures can be written as movies, one `movie.mp4` per figure folder (D133). Open: figure reuse under `if_changed` (fingerprint, §1241; the stage currently reuses only under `never`), a section run on `fm_3d`, and the crossing-cache benchmark. **Post-release follow-up (previously deferred by user decision):** run the r209 and Rijn acceptance cases (§13.4, §13.4a) read-only with local output, and work the review items in §3.1 not marked *Resolved*. The `tools/process_project.py` wrapper is retired: `d3dplot run <config.yml>` and `d3dplot process <config.yml>` take the YAML configuration directly. The `d3dplot prepare` command is removed (D125); `d3dplot inspect` does the same work. The P-drive read-only rule covers development only; the tool's default output may sit on `p:\` (D124). The detailed status log that preceded v7.28 is in the git history of this file.
 
 The decision log (§2) is the source for behaviour, and the review (§3.1) is the source for open issues. This document is self-contained: a new session should be able to continue from §0 alone.
 
@@ -36,7 +36,7 @@ Document map:
 | Item | Location | State |
 |------|----------|-------|
 | Repository | GitHub [V-Chavarrias/Delft3D_plot](https://github.com/V-Chavarrias/Delft3D_plot), local `c:\checkouts\Delft3D_plot` | `main` includes the pushed `feat/acceptance-r209` merge (`4b88447`); WP 5.1 acceptance remains incomplete (§13.4); WP 5.5 release is done: `d3dplot` `v0.2.0` is on PyPI (v7.49) |
-| Plan (this file) | `docs/architecture.md` | v7.73 (HIS phases A to C implemented locally: D132, §8.4, WP 7.5; v7.52 PRF `difference_time` and `difference_simulation` comparisons implemented, D118; `show_initial` and profile `y_limits` honoured; D124 and D125 added; the handover below was synchronized at v7.35: WP 2.4, WP 2.2b, and RV-10 validation hardening are implemented; PRF phases 1–2 added: line-sampling core, `.pli` reading and the crossing-index cache; PRF topology read from `grid.nc` (D117); `profile` analysis designed (D118) and its stage, plots, `SectionView`, runner dispatch and CLI `plot` dispatch implemented locally (D119), with process writing caches and plot rendering figures; remaining open work is figure reuse under `if_changed`, the section run on `fm_3d`, and broader hardening) |
+| Plan (this file) | `docs/architecture.md` | v7.74 (HIS phases A–C; PRF comparisons, section quantities, profile process/plot stages, and CLI dispatch implemented; remaining open work: `if_changed` figure reuse, an `fm_3d` section test, and the crossing-cache benchmark; audit and coverage status in §13.7) |
 | Licence | `LICENSE` | GPL-3.0 |
 | Synthetic SMT and plain FM test case generator | `tools/synthetic_smt/` | Implemented and verified locally (§13.3) |
 | Land-boundary converter (`.mat` cache → `.ldb`) | `tools/mat_to_ldb.py` | Implemented. Used to recreate the Maas land boundary (D45) |
@@ -49,15 +49,15 @@ Document map:
 | Configuration design | §2 decisions D57–D59, D69–D70, D86–D89 | Nested `times` object, Matlab-compatible one-based time and bed-layer indices, configurable active-sediment threshold, shared `map.render`, SMB sediment-class grouping, Windows mapped-drive path preservation, and elapsed morphological-time origin handling; WP 1.3 complete locally; plugin config integration deferred to the analysis registry |
 | Validation framework | `src/d3dplot/validate/` | WP 1.4 complete locally: report serialization and static V-CFG-001..006 checks (limit rows, D130) |
 | Model-input adapters | `src/d3dplot/model_input/` | WP 1.5 implemented locally; MDU, `.mor`, `.sed`, DIMR, V-MDU-001, and real r209 read-only validation complete |
-| HYDROLIB-core removal | §15.1b, D121–D123 | Done (R.0–R.12), uncommitted on `main` until the single removal commit. The MDU keyword module (R.4) is generated from `mdu.json` under the Deltares contributor's statement that it may be used (D123). Q1–Q3 answered (§17) |
+| HYDROLIB-core removal | §15.1b, D121–D123 | Done and merged into `main` (R.0–R.12; `c91d8f0`). The MDU keyword module (R.4) is generated from `mdu.json` under the Deltares contributor's statement that it may be used (D123). Q1–Q3 answered (§17) |
 | Simulation discovery | `src/d3dplot/simulation/` | WP 1.6 implemented locally; synthetic FM/SMT cases pass; prior read-only r209 discovery took 99.283 s; current `d3dplot info` took 337.905 s for 195 sub-runs and 44 partitions |
 | Simulation status | `src/d3dplot/simulation/status.py` | WP 1.7 implemented locally; synthetic statuses pass; real r209 is finished with no validation issues; bounded status scan 27.371 s |
 | Output store | `src/d3dplot/store/` | WP 1.8 implemented locally; guarded marked roots, atomic writers, fingerprints, and input snapshots are tested |
-| Labels | `src/d3dplot/labels/` | WP 1.9 implemented locally; 141 variable aliases, 127 complete translations, and 22 unit types are packaged and tested |
-| Variables | `src/d3dplot/variables/` | WP 1.10/WP 2.2a complete locally; WP 2.2b sampling and vertical-request groundwork is implemented; 19 raw and 23 derived v1 specs, dependency resolution, per-time caching, formula callbacks, grid operators, aliases, NetCDF candidates, suggestions, and generated documentation. PRF phase 1: `LineSampling` core with per-fingerprint plan caching (`line_sampling.py`, D114) is implemented locally; the `.pli` reader and the persisted crossing-index cache (D116) are implemented locally; the topology reader from `grid.nc` (D117) is implemented locally; section quantities and the `profile` analysis are not yet implemented |
+| Labels | `src/d3dplot/labels/` | WP 1.9 implemented locally; 143 variable aliases, 127 complete translations, and 22 unit types are packaged and tested |
+| Variables | `src/d3dplot/variables/` | WP 1.10/WP 2.2a complete locally; WP 2.2b sampling and vertical-request groundwork is implemented; 19 raw and 23 derived v1 specs, dependency resolution, per-time caching, formula callbacks, grid operators, aliases, NetCDF candidates, suggestions, and generated documentation. PRF phase 1: `LineSampling` core with per-fingerprint plan caching (`line_sampling.py`, D114) is implemented locally; the `.pli` reader and the persisted crossing-index cache (D116) are implemented locally; the topology reader from `grid.nc` (D117) is implemented locally; section quantities and the `profile` analysis are implemented locally (D118–D119); remaining profile work is `if_changed` figure reuse, an `fm_3d` section test, and the crossing-cache benchmark |
 | CLI | `src/d3dplot/cli.py` | WP 1.11/WP 2.4 implementation: `info`, `variables`, `schema`, `validate`, `inspect`, `status`, `clean`, `process`, `run`, no-overwrite `init`, and guarded non-submitting `slurm write`; native multi-simulation processing, reprocess policies, executor/shard overrides, and config-only analysis plugins are implemented |
 | Synthetic-case pytest fixture | `tests/conftest.py` | Session-scoped fixture generates and verifies in pytest's temporary folder (WP 1.2) |
-| CI and documentation site | `.github/workflows/ci.yml`, `mkdocs.yml` | The 324-test CI-eligible suite passes locally; Ruff check/format pass across `src tests tools`, as do strict mypy and strict MkDocs; remote CI not run. VS Code test discovery remains unavailable |
+| CI and documentation site | `.github/workflows/ci.yml`, `mkdocs.yml` | On 2026-11-30, 606 CI-eligible tests passed locally (10 `requireslocaldata` tests deselected); Ruff check/format, strict mypy, and strict MkDocs pass. Branch coverage is 76% after the focused map1d and label regressions (§13.7). CI currently does not collect or enforce coverage; remote CI not run |
 | Matlab reference results of the synthetic case | `data_local/synthetic_smt_01/`, `data_local/synthetic_smt_02/` | Original v0.1.0 references preserved. Current v0.3.0 case has five bed-level and specific-discharge maps per simulation and 15 SMB files per simulation; numerical references are complete. Matlab's later SMB figure stage exits in `fig_1D_01` on a measurement-overlay size mismatch; numeric comparisons pass. |
 | Agent guidance for development | `AGENTS.md`, `.github/instructions/plotting.instructions.md`, `.github/skills/{add-analysis-or-option,upstream-contribution}` | Done (§13.6) |
 | User-facing workflow skills | `src/d3dplot/skills/` | Three packaged resources for creating input, replaying a figure, and troubleshooting; copy a skill folder into a workspace skill directory for VS Code discovery |
@@ -115,15 +115,20 @@ APIs the design relies on (check them first when upgrading):
 
 ### 0.4 Where to continue
 
-Before delivery:
+`d3dplot` v0.2.0 is released. Current follow-up work:
 
-1. HYDROLIB-core removal (D121, §15.1b): WP R.0–R.10 are done. R.11 (verification) and R.12 (documentation) are recorded in Appendix B and are committed as one change. After WP R.10 d3dplot needs no HYDROLIB-core version, so PR [#1278](https://github.com/Deltares/HYDROLIB-core/pull/1278) (open) is optional upstream work, not a release blocker. See [upstream.md](./upstream.md).
+1. Run the r209 and Rijn acceptance cases (§13.4, §13.4a) read-only, with
+   `output.root` on a local drive (D65), and close WP 5.1. These were deferred
+   until after the first release and have not yet been run.
+2. Work the review items marked "after first release" in §3.1, in the order of
+   §3.1.7.
+3. Complete open profile work: `if_changed` figure reuse, a section test on
+   `fm_3d`, and the crossing-cache benchmark.
+4. Plugin runtime handlers (WP 2.4) and SLURM submission remain deferred.
 
-After delivery (deferred by user decision):
-
-2. Run the r209 and Rijn acceptance cases (§13.4, §13.4a) read-only, with `output.root` on a local drive (D65), and close WP 5.1.
-3. Work the review items marked "after first release" in §3.1, in the order of §3.1.7.
-4. Deferred features: plugin runtime handlers (WP 2.4) and SLURM submission (WP 5.3 stub).
+The HYDROLIB-core removal (D121, §15.1b, WP R.0–R.12) is complete; d3dplot has
+no direct dependency on it. PR [#1278](https://github.com/Deltares/HYDROLIB-core/pull/1278)
+remains optional upstream work, not a release blocker. See [upstream.md](./upstream.md).
 
 Rules for new work: conventional commits with the Copilot trailer, one WP per branch (RV-03 accepted by the user). Do not push or open a pull request unless asked. Per-WP completion history is in §15 and Appendix B; the detailed log that preceded v7.28 is in the git history of this file.
 
@@ -2087,7 +2092,8 @@ Codes are stable, documented, and tested one by one. **E** = error, **W** = warn
   * a "coming from Matlab D3D_plot" page (Appendix A);
   * an examples gallery;
   * architecture (this file).
-* Coverage gate ≥ 85 % for `src/`.
+* Coverage target ≥ 85 % for `src/`; current measured coverage and the difference
+  between the target and CI enforcement are recorded in §13.7.
 
 ### 13.2 Test layers
 
@@ -2108,7 +2114,7 @@ pytest markers: `unit`, `integration`, `mpl`, `slow`, `requireslocaldata`, `acce
 
 ### 13.3 Synthetic SMT case (implemented)
 
-Generator: `tools/synthetic_smt/` ([README](https://github.com/V-Chavarrias/Delft3D_plot/blob/main/tools/synthetic_smt/README.md)). Run with `.venv\Scripts\python.exe tools\synthetic_smt\generate.py --force`; the output goes to `data_local/synthetic_smt_01/` (about 92 MB, git-ignored). It verifies itself with HYDROLIB-core, dfm_tools, rasterio, geopandas and scipy. The session-scoped `synthetic_case` fixture generates it into pytest's temporary directory for integration tests (WP 1.2). No frozen copy is committed (D19).
+Generator: `tools/synthetic_smt/` ([README](https://github.com/V-Chavarrias/Delft3D_plot/blob/main/tools/synthetic_smt/README.md)). Run with `.venv\Scripts\python.exe tools\synthetic_smt\generate.py --force`; the output goes to `data_local/synthetic_smt_01/` (about 92 MB, git-ignored). Its self-check uses independent minimal MDU, DIMR, and Tekal readers, plus dfm_tools, rasterio, geopandas and scipy; it does not use HYDROLIB-core. The session-scoped `synthetic_case` fixture generates it into pytest's temporary directory for integration tests (WP 1.2). No frozen copy is committed (D19).
 
 **Model**:
 * a 10 km meandering channel (sine-generated, EPSG:28992-like coordinates, km 10–20);
@@ -2164,7 +2170,7 @@ The local-only comparison test processes the generated synthetic case into a pyt
 
 ### 13.4 Acceptance case 1: Maas Lixhe–Roermond (`r209`)
 
-**Status: deferred (future).** Not run. The r209 acceptance follows the merge of HYDROLIB-core PR #1278 and is delivered after that. The code is ready for it. No P-drive access is planned before then (D65). The steps below are the checklist for that run.
+**Status: pending post-release acceptance.** Not run; the user deferred it until after v0.2.0, which is now released. It is not gated on HYDROLIB-core PR #1278; that PR is optional upstream work after D121. Follow the read-only and local-output rules below.
 
 * Input: `data_local\maas_sk_initial_final_bed_level.yml` (the committed/local YAML testcase; it replaces direct validation of the equivalent `main_plot_01.m` input).
 * **Rules**:
@@ -2192,7 +2198,7 @@ The local-only comparison test processes the generated synthetic case into a pyt
 
 ### 13.4a Acceptance case 2: Rijn plain FM run (`D16000`)
 
-**Status: deferred (future).** Not run. Same condition as §13.4: after the HYDROLIB-core PR #1278 merge, with no P-drive access before then. The steps below are the checklist for that run.
+**Status: pending post-release acceptance.** Not run; the user deferred it until after v0.2.0, which is now released. Like §13.4, it is not gated on HYDROLIB-core PR #1278. The steps below are the checklist for a read-only acceptance run with local output.
 
 * Input: §5.5 (read-only); `output.root` local; `forbidden_roots` contains the project folder.
 * Scope (user): **`map2d` only**; the check is that M2D figures are generated. No `river_km_statistics`, no river-km windows or labels.
@@ -2204,7 +2210,7 @@ The local-only comparison test processes the generated synthetic case into a pyt
 GitHub Actions on push and pull request:
 * lint (ruff), types (mypy);
 * tests on `{ubuntu-latest, windows-latest} × {3.11, 3.12, 3.13}`. The synthetic case is generated once per job and cached between steps;
-* coverage upload;
+* coverage is not collected or uploaded by this workflow; see §13.7;
 * docs build;
 * on tags: build wheel and sdist.
 
@@ -2226,6 +2232,45 @@ These workspace customizations are for **developers**. User-facing skills
 packaged resources documented in §11 and shipped with WP 5.4.
 
 Maintenance: when a decision in §2 changes a rule, update `AGENTS.md` or the instruction in the same commit.
+
+### 13.7 Coverage and repository audit (2026-11-30)
+
+The `dev` extra already installs `pytest-cov`; no dependency installation was
+needed. Branch coverage is enabled in `pyproject.toml`, but CI runs plain
+`pytest`: it neither collects coverage nor uploads it. The 85% figure in §13.1
+is a target, not an enforced gate.
+
+On Windows with Python 3.12.7, the CI-eligible baseline completed with **606
+passed, 10 deselected** (`requireslocaldata`), and 18 warnings in 34m49s. Two
+focused additions also pass: a map1d stage regression verifies process-only
+cache creation followed by cache reuse during figure rendering; label tests
+verify that canonical `bed_level` and `layer_fraction` names resolve to existing
+translations. The latter fixes the two missing-translation warnings (18
+instances) emitted by the baseline. The full suite was not rerun after these
+changes.
+
+The branch-enabled coverage report, combining the baseline and focused map1d
+and label tests, is **76%**: 17,313 statements (3,497 missed) and 5,880 branches (1,399
+partial). Largest low-coverage supported paths are:
+
+| Module | Coverage | Follow-up |
+|--------|----------|-----------|
+| `analyses/his/stage.py` | 27% | Add end-to-end synthetic HIS stage cases for supported plots, comparisons, and cache reuse |
+| `simulation/nefis.py` | 22% | Test supported NEFIS read/error paths using small local fixtures |
+| `simulation/d3d4.py` | 31% | Expand synthetic D3D4 discovery, map reading, and map2d tests |
+| `execution/project_runner.py` | 54% | Cover native process/plot dispatch, skip/failure handling, and cache-planning routes |
+| `analyses/map1d/stage.py` | 61% | Extend beyond the new cache/process/plot smoke path to comparisons and replot policies |
+| `measurements/map2d.py` | 65% | Exercise measurement validation, alignment, and error cases |
+
+These percentages identify test gaps, not confirmed defects. The suite exposed
+one concrete label inconsistency: canonical quantity names lacked mappings to
+their already-packaged translation keys; the mappings and focused regression
+tests now cover it. Remaining scheduled implementation/acceptance work is the
+`profile` `if_changed` figure reuse, a section run on `fm_3d`, the crossing-cache
+benchmark, read-only r209/Rijn acceptance, plugin runtime handlers, and SLURM
+submission. Add a coverage-reporting CI job and enforce the 85% target only
+after the missing supported paths are covered and the long test runtime is
+accounted for.
 
 ---
 
@@ -2406,9 +2451,9 @@ Typed `MorphologyModel` (`.mor`) and `SedimentModel` (`.sed`), if specification 
 | WP | Content | Done when |
 |----|---------|-----------|
 | 0.1 | HYDROLIB-core PR 1 on a local branch: 6 `[sediment]` keywords + 3 `ResearchGeometry` keywords (§14.1, steps 0–6; step 7 when access exists) | §14.1 "Done when"; `ResearchFMModel` loads the `r209` MDU locally |
-| 0.2 | Follow-up HYDROLIB-core release that contains PR 1 | `hydrolib-core >= <version>` in d3dplot's `pyproject.toml` (needed before the first PyPI release, WP 5.5). PyPI rejects uploads whose dependencies are direct URLs, so a PyPI or TestPyPI release needs a HYDROLIB-core version on PyPI; a branch or commit pin serves CI and development only. Latest on PyPI is 1.6.1 (checked 2026-11-06); PR 1278 is still open |
+| 0.2 | Optional follow-up HYDROLIB-core release containing PR 1 | No longer required for d3dplot distribution: the direct dependency was removed in WP R.10 before `d3dplot` v0.2.0 was released. PR 1278 remains optional upstream work |
 
-### 15.1b HYDROLIB-core removal (D121, planned)
+### 15.1b HYDROLIB-core removal (D121, done)
 
 Goal: d3dplot imports no `hydrolib` module at runtime, in tests or in tools. Model input is read by d3dplot's own read-only readers, with the same results as HYDROLIB-core on the baseline (WP R.1). Writes stay inside `output.root` and the cache folders; no input is touched (§7.17).
 
@@ -2439,7 +2484,7 @@ Order: R.0 gates everything. R.1 must be complete before R.2–R.9 are merged. R
 | 1.2a | **Plain FM variants in the generator** (§13.3): `fm_partitioned` (one MDU at the root with `dimr_config.xml`, output in `DFM_OUTPUT_<stem>/`, 3 partitions, ~40 map times so that time blocks are exercised), `fm_single` (non-partitioned, `OutputDir` set explicitly), both without `smt.yml`; expected time axis and SMB statistics | Discovery classifies them as FM with one sub-run; the same tests as for SMT pass on them |
 | 1.3 | Configuration | Built-in `config/*` models (nested `times` and shared `map.render`, D57–D59), YAML IO, `--set` overrides, resolved-config writer, JSON schema; plugin config support deferred to the analysis registry | Round trip YAML ↔ models; unknown keys rejected; schema exported |
 | 1.4 | Validation framework | `validate/report.py`, `validate/checks/config.py`, V-CFG-001..004, text/JSON output, static configuration checks | Each code has a test; reference selection, duplicate labels/output roots, and effective x/y limit row counts are reported |
-| 1.5 | Model input | `model_input/*` (`MduInfo` on `ResearchFMModel(recurse=False)`; `.mor`, `.sed` with the INI parser; DIMR) | Synthetic MDU/`.mor`/`.sed` parsed; V-MDU-001 lists unknown keywords. (local) real `r209` files parsed with the HYDROLIB-core branch of WP 0.1 |
+| 1.5 | Model input | Native read-only `model_input/*` readers for MDU/INI, `.mor`, `.sed`, DIMR, polyline, and substance files; see §15.1b | Synthetic model inputs and the local FM/SMT cases are covered by the native-reader tests; HYDROLIB-core is not a d3dplot runtime dependency |
 | 1.6 | Discovery | `simulation/discover.py`, `subrun.py`, partition file discovery, V-SIM-*, V-OUT-001..003; bounded thread-based validation for large SMT cases (D61) | All synthetic SMT and plain-FM variants classified correctly; 51 CI-eligible tests pass; read-only r209 discovery of 195 sub-runs/8,580 map files completes in <2 min |
 | 1.7 | Status | `simulation/status.py` (`.dia` tails), path-level status inspection, stale-time configuration, JSON/CSV serializers | Synthetic SMT/plain-FM states are correct, including `not_started`; corrupt counts stay unknown until WP 2.2. Read-only r209 is `finished` with no issues; bounded status scan is 27.371 s (433.548 s serial baseline) |
 | 1.8 | Store | `store/layout.py`, `guard.py`, `atomic.py`, `fingerprint.py`; input-snapshot test helper | Guard refuses unmarked or forbidden roots; atomic writes tested |
@@ -2587,7 +2632,7 @@ Resolved with the user (v6.1–v6.3):
 * D104: retain NaN for standard deviation with one face.
 * D105: use the area-weighted mean for values × width.
 * D106: use a candidate single-partition time scan, then validate the selected sub-runs against partition majority before processing.
-* RV-07 (stage commands and analysis registry) remains a planned implementation gap. D74–D85 remain proposed decisions and are not changed by this approval to proceed with the review fixes.
+* RV-07 (stage commands and analysis registry) is resolved by WP 2.4. Plugin runtime handlers and SLURM submission remain deferred. D74–D85 remain proposed decisions and are not changed by this approval to proceed with the review fixes.
 
 The official D-Flow FM default for omitted `.sed` `RhoSol` remains a technical question; until verified, the quantity engine does not guess a value. Explicit-time behavior with an unset tolerance, the WP 2.2 edge-plan scope, Matlab quantity conventions, one-based Matlab time indices, and the meaning and threshold of `ba_mor` are recorded as D66–D70.
 
@@ -2775,6 +2820,7 @@ The complete model-quantity catalog (all v1 raw and derived registry entries, al
 
 | Version | Content |
 |---------|---------|
+| v7.74 | Repository audit (2026-11-30): synchronize release, native-reader, profile, acceptance, and WP 2.4 status; measure branch coverage at 76% against the 85% target; correct canonical `bed_level` and `layer_fraction` label mappings; add map1d stage and label regression tests |
 | v7.30 | Start PRF (phase 1): `LineSampling` core with plan caching per fingerprint (D114), phased scope for section quantities and vertical sections (D115) |
 | v7.31 | PRF phase 2: `.pli` reading and the persisted crossing-index cache (D116); `QuantityEngine.register_sampling_plan` |
 | v7.32 | PRF topology read from the inspection grid file (D117); D114 topology wording revised to point there |

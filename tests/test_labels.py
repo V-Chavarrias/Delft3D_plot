@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import csv
+import warnings
 from importlib.resources import files
 from pathlib import Path
 
@@ -40,6 +41,26 @@ def test_label_uses_translation_language_and_vertical_datum(
         quantity=expected.removesuffix(" [m+NAP]"),
         unit="[m+NAP]",
     )
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("variable", "expected"),
+    [
+        ("bed_level", "bed elevation [m+NAP]"),
+        ("layer_fraction", "volume fraction content in active layer [-]"),
+    ],
+)
+def test_canonical_variable_names_resolve_to_packaged_labels_without_warning(
+    variable: str,
+    expected: str,
+) -> None:
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        result = label(variable, "en", LabelKind.VALUE)
+
+    assert result.text == expected
+    assert not caught
 
 
 @pytest.mark.unit

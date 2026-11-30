@@ -1,8 +1,9 @@
 # Labels
 
 `d3dplot.labels.label` builds a localized quantity label from the packaged
-Matlab-derived variable mappings, translations, and unit table. It returns a
-`Label` with separate `text`, `quantity`, and `unit` fields.
+variable mappings (including canonical names such as `bed_level` and
+`layer_fraction`, and legacy NetCDF names), translations, and the unit table.
+It returns a `Label` with separate `text`, `quantity`, and `unit` fields.
 
 ```python
 from d3dplot.labels import LabelKind, label
