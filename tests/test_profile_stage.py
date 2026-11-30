@@ -258,6 +258,11 @@ def test_profile_process_writes_caches_without_figures(
     assert result.failed_simulations == ()
     assert result.output_paths == ()
     assert list(output_root.rglob("*.png")) == []
+    diagnostic_paths = tuple((output_root / "d3dplot" / "logs").glob("d3dplot_*.dia"))
+    assert len(diagnostic_paths) == 1
+    diagnostic_text = diagnostic_paths[0].read_text(encoding="utf-8")
+    assert diagnostic_text.count("Model physical constants for r001:") == 1
+    assert "g=9.813 m/s^2; rho=1000 kg/m^3" in diagnostic_text
 
 
 @pytest.mark.integration

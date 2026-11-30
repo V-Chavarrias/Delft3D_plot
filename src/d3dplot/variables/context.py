@@ -21,6 +21,21 @@ class QuantityContextError(ValueError):
     code = "V-VAR-002"
 
 
+def format_physical_constants(context: QuantityContext) -> str:
+    """Format the model constants used by derived quantities for diagnostics."""
+    densities = ", ".join(
+        f"{index}={value:g}" if value is not None else f"{index}=unset"
+        for index, value in enumerate(context.sediment_densities_kg_m3, start=1)
+    )
+    if not densities:
+        densities = "none"
+    return (
+        f"g={context.gravity_m_s2:g} m/s^2; "
+        f"rho={context.water_density_kg_m3:g} kg/m^3; "
+        f"rho_s=[{densities}] kg/m^3"
+    )
+
+
 @dataclass(frozen=True, slots=True)
 class QuantityContext:
     """Simulation-level constants and optional state for a map output."""

@@ -12,6 +12,7 @@ import numpy as np
 import pytest
 
 import d3dplot.analyses.map1d.process as map1d_process
+import d3dplot.analyses.map1d.stage as map1d_stage
 from d3dplot.analyses.map1d.config import Map1DConfig
 from d3dplot.analyses.map1d.plot import (
     comparison_values,
@@ -20,12 +21,14 @@ from d3dplot.analyses.map1d.plot import (
     create_space_time_view,
 )
 from d3dplot.analyses.map1d.process import (
+    Map1DChain,
     Map1DGrid,
     Map1DMapSession,
     Map1DProcessError,
     cached_map1d_chain,
     map1d_cache_fingerprint,
     map1d_cache_path,
+    map1d_input_fingerprint,
     read_map1d_cache,
     read_map1d_geometry_cache,
     read_map1d_quantity_series,
@@ -44,6 +47,7 @@ from d3dplot.config.figure import FigureConfig
 from d3dplot.config.project import OutputConfig, ProjectConfig, SimulationConfig
 from d3dplot.simulation.time_utils import format_hydrodynamic_timestamp
 from d3dplot.store import OutputLayout, initialize_output_root
+from d3dplot.variables.context import QuantityContext
 from d3dplot.variables.registry import get_variable_spec
 
 
@@ -85,6 +89,8 @@ def _write_map1d_map(path: Path) -> None:
             variable[:] = values[1]
         depth = dataset.createVariable("mesh1d_waterdepth", "f8", ("time", "node"))
         depth[:] = [[1, 2, 3, 4, 5], [6, 7, 8, 9, 10]]
+        velocity = dataset.createVariable("mesh1d_ucmag", "f8", ("time", "node"))
+        velocity[:] = [[2, 4, 6, 8, 10], [2, 4, 6, 8, 10]]
         bed_level = dataset.createVariable("mesh1d_flowelem_bl", "f8", ("node",))
         bed_level[:] = [100, 101, 102, 103, 104]
         discharge = dataset.createVariable("mesh1d_q1", "f8", ("time", "edge"))
@@ -156,6 +162,115 @@ def test_map1d_quantity_series_uses_quantity_engine(tmp_path: Path) -> None:
     values = read_map1d_quantity_series(path, "h", chain, (0, 1))
 
     np.testing.assert_allclose(values, [[1, 2, 3], [6, 7, 8]])
+
+
+@pytest.mark.unit
+def test_map1d_derived_quantity_uses_model_gravity(tmp_path: Path) -> None:
+    path = tmp_path / "map1d_map.nc"
+    _write_map1d_map(path)
+    chain = Map1DGrid.from_map(path).chain("a", ["A"])
+
+    values = read_map1d_quantity_series(
+        path,
+        "Fr",
+        chain,
+        (0,),
+        context=QuantityContext(gravity_m_s2=4.0),
+    )
+
+    np.testing.assert_allclose(values, [[1.0, np.sqrt(2.0), np.sqrt(3.0)]])
+
+
+@pytest.mark.unit
+def test_map1d_input_fingerprint_includes_sediment_file(tmp_path: Path) -> None:
+    map_path = tmp_path / "map1d_map.nc"
+    _write_map1d_map(map_path)
+    mdu_path = tmp_path / "run.mdu"
+    mdu_path.write_text("[physics]\nAg = 9.81\n", encoding="utf-8")
+    sediment_path = tmp_path / "run.sed"
+    sediment_path.write_text("[Sediment]\nRhoSol = 2600\n", encoding="utf-8")
+    original = map1d_input_fingerprint(
+        map_path=map_path,
+        mdu_path=mdu_path,
+        sediment_path=sediment_path,
+    )
+
+    sediment_path.write_text("[Sediment]\nRhoSol = 2700\n", encoding="utf-8")
+
+    assert (
+        map1d_input_fingerprint(
+            map_path=map_path,
+            mdu_path=mdu_path,
+            sediment_path=sediment_path,
+        )
+        != original
+    )
+
+
+@pytest.mark.unit
+def test_map1d_stage_loads_physical_constants_from_model_input(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    simulation_path = tmp_path / "simulation"
+    simulation_path.mkdir()
+    map_path = simulation_path / "flow1d_map.nc"
+    _write_map1d_map(map_path)
+    mdu_path = simulation_path / "run.mdu"
+    mdu_path.write_text(
+        "[sediment]\nSedFile = run.sed\n[physics]\nAg = 4\nRhomean = 997\n",
+        encoding="utf-8",
+    )
+    (simulation_path / "run.sed").write_text(
+        "[Sediment]\nSedDia = 0.001\nRhoSol = 2600\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(
+        map1d_stage,
+        "_map_path_for_simulation",
+        lambda simulation: (map_path, mdu_path, None),
+    )
+    contexts: list[QuantityContext] = []
+    read_series = map1d_stage.read_map1d_quantity_series
+
+    def capture_context(
+        path: str | Path,
+        variable: str,
+        chain: Map1DChain,
+        time_indices: tuple[int, ...],
+        *,
+        context: QuantityContext | None = None,
+    ) -> np.ndarray:
+        assert context is not None
+        contexts.append(context)
+        return read_series(
+            path,
+            variable,
+            chain,
+            time_indices,
+            context=context,
+        )
+
+    monkeypatch.setattr(map1d_stage, "read_map1d_quantity_series", capture_context)
+    project = ProjectConfig(
+        simulations=[SimulationConfig(path=simulation_path, label="run")],
+        analyses=[
+            Map1DConfig(
+                variables=["h"],
+                branches=[["A"]],
+                branch_names=["a"],
+                views=["profile"],
+            )
+        ],
+        output=OutputConfig(root=tmp_path / "generated"),
+    )
+
+    process_map1d_stage(project)
+
+    assert len(contexts) == 1
+    assert contexts[0].gravity_m_s2 == 4.0
+    assert contexts[0].water_density_kg_m3 == 997.0
+    assert contexts[0].sediment_densities_kg_m3 == (2600.0,)
 
 
 @pytest.mark.unit

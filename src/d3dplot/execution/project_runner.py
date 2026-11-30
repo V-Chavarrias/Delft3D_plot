@@ -69,7 +69,11 @@ from d3dplot.store import (
 )
 from d3dplot.validate import ValidationReport, write_validation_report
 from d3dplot.validate.report import ValidationIssue
-from d3dplot.variables.context import QuantityRequest
+from d3dplot.variables.context import (
+    QuantityContext,
+    QuantityRequest,
+    format_physical_constants,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -762,6 +766,7 @@ def run_project(
                         analysis_name=analysis_name,
                         simulation_label=simulation_config.label,
                         diagnostic=diagnostics.info,
+                        report_model_constants=True,
                     )
                 except (
                     Map1DProcessError,
@@ -838,6 +843,17 @@ def run_project(
                 failed_simulations.append(simulation_config.label)
                 continue
             simulation, inspection = inspected
+
+            if not map1d_analyses:
+                subrun_constants = "; ".join(
+                    f"subrun {subrun.index}: "
+                    f"{format_physical_constants(QuantityContext.from_model_input(subrun.model_input))}"
+                    for subrun in simulation.subruns
+                )
+                diagnostics.info(
+                    f"Model physical constants for {simulation_config.label}: "
+                    f"{subrun_constants}."
+                )
 
             if profile_analyses and _process_profile_analyses(
                 project,

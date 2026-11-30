@@ -37,7 +37,7 @@ class Map1DProcessError(ValueError):
     """A map1d grid or quantity cannot be processed."""
 
 
-_MAP1D_CACHE_ALGORITHM_VERSION = "2"
+_MAP1D_CACHE_ALGORITHM_VERSION = "3"
 
 
 @dataclass(frozen=True, slots=True)
@@ -298,6 +298,8 @@ def read_map1d_quantity_series(
     variable: str,
     chain: Map1DChain,
     time_indices: tuple[int, ...],
+    *,
+    context: QuantityContext | None = None,
 ) -> np.ndarray:
     """Read one quantity along a chain for selected map-time indices."""
     if not time_indices:
@@ -319,7 +321,7 @@ def read_map1d_quantity_series(
                 morph_time=None,
                 corrupt_partitions=(),
             )
-            quantity = engine.at_time(session, entry, QuantityContext())
+            quantity = engine.at_time(session, entry, context or QuantityContext())
             values.append(np.asarray(quantity.get(variable), dtype=np.float64))
     result = np.stack(values, axis=0)
     if result.ndim != 2 or result.shape[1] != chain.indices.size:
@@ -361,15 +363,24 @@ def read_map1d_river_km_coordinates(
     return np.asarray([candidates[index].km for index in nearest], dtype=np.float64)
 
 
-def map1d_input_fingerprint(*, map_path: Path, mdu_path: Path | None) -> str:
-    """Identify one 1D map by its path and MDU, without a per-file stat (D128)."""
+def map1d_input_fingerprint(
+    *,
+    map_path: Path,
+    mdu_path: Path | None,
+    sediment_path: Path | None = None,
+) -> str:
+    """Identify a 1D map and the model inputs used for derived quantities."""
+    inputs = []
+    for path in (mdu_path, sediment_path):
+        if path is not None:
+            inputs.append(fingerprint_small_input(path))
     return fingerprint_artifact(
         kind="map1d_input",
         schema_version=CACHE_SCHEMA_VERSION,
         tool_version="d3dplot",
         algorithm_version=_MAP1D_CACHE_ALGORITHM_VERSION,
         parameters={"map_path": map_path.as_posix()},
-        inputs=[fingerprint_small_input(mdu_path)] if mdu_path is not None else [],
+        inputs=inputs,
     )
 
 

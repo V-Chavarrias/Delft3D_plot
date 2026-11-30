@@ -42,6 +42,7 @@ from d3dplot.analyses.river_km_statistics.measurements import (
 )
 from d3dplot.config.figure import FigureConfig
 from d3dplot.config.project import ProjectConfig, SimulationConfig
+from d3dplot.model_input import read_model_input
 from d3dplot.plotting.colormaps import resolve_colormap
 from d3dplot.plotting.figure_names import (
     axis_label,
@@ -63,6 +64,10 @@ from d3dplot.store import (
     OutputLayout,
     OutputWriteGuard,
     initialize_output_root,
+)
+from d3dplot.variables.context import (
+    QuantityContext,
+    format_physical_constants,
 )
 from d3dplot.variables.registry import UnknownVariableError, get_variable_spec
 
@@ -94,6 +99,7 @@ def plot_map1d_stage(
         simulation_label=simulation_label,
         diagnostic=diagnostic,
         render_figures=True,
+        report_model_constants=True,
     )
 
 
@@ -103,6 +109,7 @@ def process_map1d_stage(
     analysis_name: str | None = None,
     simulation_label: str | None = None,
     diagnostic: DiagnosticSink | None = None,
+    report_model_constants: bool = True,
 ) -> Map1DStageResult:
     """Build configured map1d quantity caches without rendering figures."""
     return _run_map1d_stage(
@@ -111,6 +118,7 @@ def process_map1d_stage(
         simulation_label=simulation_label,
         diagnostic=diagnostic,
         render_figures=False,
+        report_model_constants=report_model_constants,
     )
 
 
@@ -121,12 +129,14 @@ def _run_map1d_stage(
     simulation_label: str | None,
     diagnostic: DiagnosticSink | None,
     render_figures: bool,
+    report_model_constants: bool,
 ) -> Map1DStageResult:
     outputs: list[Path] = []
     reused: list[Path] = []
     messages: list[str] = []
     cache_paths: list[Path] = []
     reused_cache_paths: list[Path] = []
+    reported_constants: set[str] = set()
     for configured in project.analyses:
         if not isinstance(configured, Map1DConfig):
             continue
@@ -141,7 +151,13 @@ def _run_map1d_stage(
                 configured,
                 diagnostic=diagnostic,
                 render_figures=render_figures,
+                report_model_constants=(
+                    report_model_constants
+                    and simulation.label not in reported_constants
+                ),
             )
+            if report_model_constants:
+                reported_constants.add(simulation.label)
             outputs.extend(result.output_paths)
             reused.extend(result.reused_paths)
             messages.extend(result.messages)
@@ -163,8 +179,16 @@ def _plot_analysis(
     *,
     diagnostic: DiagnosticSink | None,
     render_figures: bool,
+    report_model_constants: bool,
 ) -> Map1DStageResult:
     map_path, mdu_path, fallback_message = _map_path_for_simulation(simulation)
+    model_input = read_model_input(mdu_path) if mdu_path is not None else None
+    quantity_context = (
+        QuantityContext.from_model_input(model_input)
+        if model_input is not None
+        else QuantityContext()
+    )
+    sediment_path = model_input.mdu.sed_file if model_input is not None else None
     grid = Map1DGrid.from_map(map_path)
     times = _read_times(map_path)
     indices = _select_time_indices(times, analysis)
@@ -177,7 +201,11 @@ def _plot_analysis(
     )
     style = project.effective_figure(analysis)
     hooks = project.effective_hooks(analysis)
-    input_fingerprint = map1d_input_fingerprint(map_path=map_path, mdu_path=mdu_path)
+    input_fingerprint = map1d_input_fingerprint(
+        map_path=map_path,
+        mdu_path=mdu_path,
+        sediment_path=sediment_path,
+    )
     fingerprint = input_fingerprint
     reference = _reference_simulation(project) if render_figures else simulation
     outputs: list[Path] = []
@@ -187,6 +215,11 @@ def _plot_analysis(
     reused_cache_paths: list[Path] = []
     if fallback_message is not None:
         messages.append(fallback_message)
+    if report_model_constants and diagnostic is not None:
+        diagnostic(
+            f"Model physical constants for {simulation.label}: "
+            f"{format_physical_constants(quantity_context)}."
+        )
     measurements: dict[str, ProfileMeasurement] = {}
     if render_figures:
         for measurement_variable, settings in analysis.measurements.items():
@@ -251,6 +284,7 @@ def _plot_analysis(
                 selected_times,
                 input_fingerprint,
                 project.effective_reprocess(analysis),
+                quantity_context,
             )
             if cache_message is not None:
                 messages.append(cache_message)
@@ -296,6 +330,16 @@ def _plot_analysis(
                     reference_path, reference_mdu, reference_fallback = (
                         _map_path_for_simulation(reference)
                     )
+                    reference_model_input = (
+                        read_model_input(reference_mdu)
+                        if reference_mdu is not None
+                        else None
+                    )
+                    reference_context = (
+                        QuantityContext.from_model_input(reference_model_input)
+                        if reference_model_input is not None
+                        else QuantityContext()
+                    )
                     if reference_fallback is not None:
                         messages.append(reference_fallback)
                     reference_grid = Map1DGrid.from_map(reference_path)
@@ -340,9 +384,16 @@ def _plot_analysis(
                         reference_indices,
                         selected_times,
                         map1d_input_fingerprint(
-                            map_path=reference_path, mdu_path=reference_mdu
+                            map_path=reference_path,
+                            mdu_path=reference_mdu,
+                            sediment_path=(
+                                reference_model_input.mdu.sed_file
+                                if reference_model_input is not None
+                                else None
+                            ),
                         ),
                         project.reprocess,
+                        reference_context,
                     )
                     difference_target = (reference_layout, reference_guard)
                     if reference_message is not None:
@@ -633,6 +684,7 @@ def _read_or_process_series(
     times: tuple[datetime, ...],
     input_fingerprint: str,
     policy: str,
+    context: QuantityContext,
 ) -> tuple[np.ndarray, str | None]:
     cache_paths = tuple(
         map1d_cache_path(
@@ -677,7 +729,13 @@ def _read_or_process_series(
         except Map1DProcessError:
             pass
 
-    values = read_map1d_quantity_series(map_path, variable, chain, indices)
+    values = read_map1d_quantity_series(
+        map_path,
+        variable,
+        chain,
+        indices,
+        context=context,
+    )
     for row, path, time, fingerprint in zip(
         values,
         cache_paths,
