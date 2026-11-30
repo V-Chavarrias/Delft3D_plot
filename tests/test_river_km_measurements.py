@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -474,6 +475,144 @@ def test_time_series_plot_uses_first_model_time_for_measurement_baseline(
     np.testing.assert_array_equal(
         contexts[0].data["measurements"][0]["values"], [0.0, 1.0, 2.0]
     )
+
+
+@pytest.mark.unit
+def test_grouped_measurements_use_each_sources_initial_model_time(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source = tmp_path / "measurements.mat"
+    _write_mat(source)
+    layout, guard = _root(tmp_path)
+    (measurement,) = load_profile_measurements(
+        source, ["bed_level"], time_zone="+00:00", layout=layout, guard=guard
+    ).values()
+    project = ProjectConfig.model_validate(
+        {
+            "simulations": [{"path": str(tmp_path), "label": "test"}],
+            "output": {"root": str(layout.root)},
+            "analyses": [
+                {
+                    "analysis": "river_km_statistics",
+                    "variables": ["bed_level"],
+                    "regions": [{"name": "region", "polygon": "region.shp"}],
+                    "river_km": {"file": "rkm.csv", "sets": {"test": [3.0]}},
+                    "views": ["profile", "profile_all_times", "time_series"],
+                    "time_series_locations_km": [3.0],
+                    "statistics": ["mean"],
+                    "comparisons": ["difference_time"],
+                }
+            ],
+        }
+    )
+    analysis = project.analyses[0]
+    assert isinstance(analysis, RiverKmStatisticsConfig)
+    frames = tuple(
+        river_plot.StatisticCacheFrame(
+            time=time,
+            morph_time=None,
+            path=tmp_path / f"frame-{index}.nc",
+            fingerprint=f"frame-{index}",
+            grid_path=tmp_path / "grid.nc",
+            km_centres=np.array([3.0]),
+            km_edge_start=np.array([2.5]),
+            km_edge_end=np.array([3.5]),
+            statistics=("mean",),
+            component_names=(),
+            values=np.array([[float(index)]]),
+            segment_width_m=None,
+        )
+        for index, time in enumerate(measurement.times)
+    )
+    simulation = project.simulations[0]
+    sources = (
+        river_plot._PlotSource(
+            "first",
+            simulation,
+            (frames[0], frames[2]),
+            measurements={"bed_level": measurement},
+        ),
+        river_plot._PlotSource(
+            "second",
+            simulation,
+            (frames[1], frames[2]),
+            measurements={"bed_level": measurement},
+        ),
+    )
+    contexts: list[Any] = []
+    figure_fingerprints: list[str] = []
+
+    def capture(figure: Any, context: Any, *args: Any, **kwargs: Any) -> None:
+        contexts.append(context)
+        plt.close(figure)
+
+    def capture_fingerprint(path: Path, fingerprint: str, *args: Any) -> bool:
+        figure_fingerprints.append(fingerprint)
+        return False
+
+    monkeypatch.setattr(river_plot, "_figure_zone", lambda *args: UTC)
+    monkeypatch.setattr(river_plot, "_finalize_output", capture)
+    monkeypatch.setattr(river_plot, "_reuse_figure", capture_fingerprint)
+    river_plot._plot_grouped_sources(
+        project,
+        analysis,
+        simulation,
+        layout,
+        guard,
+        "test",
+        "region",
+        "test",
+        "bed_level",
+        sources,
+        analysis_index=0,
+        provenance_path=None,
+        fresh_figures=True,
+        report=lambda message: None,
+    )
+
+    assert len(contexts) == 3
+    for context in contexts:
+        measurements = context.data["measurements"]
+        assert len(measurements) == 2
+        if context.view == "time_series":
+            np.testing.assert_array_equal(measurements[0]["values"], [0.0, 1.0, 2.0])
+            np.testing.assert_array_equal(measurements[1]["values"], [-1.0, 0.0, 1.0])
+        else:
+            np.testing.assert_array_equal(measurements[0]["values"], [2.0, 2.0, 2.0])
+            np.testing.assert_array_equal(measurements[1]["values"], [1.0, 1.0, 1.0])
+
+    original_fingerprints = tuple(figure_fingerprints)
+    figure_fingerprints.clear()
+    contexts.clear()
+    shifted_baseline = replace(frames[1], time=frames[0].time)
+    shifted_sources = (
+        sources[0],
+        replace(sources[1], frames=(shifted_baseline, frames[2])),
+    )
+    river_plot._plot_grouped_sources(
+        project,
+        analysis,
+        simulation,
+        layout,
+        guard,
+        "test",
+        "region",
+        "test",
+        "bed_level",
+        shifted_sources,
+        analysis_index=0,
+        provenance_path=None,
+        fresh_figures=True,
+        report=lambda message: None,
+    )
+    assert len(figure_fingerprints) == len(original_fingerprints) == 3
+    assert all(
+        before != after
+        for before, after in zip(
+            original_fingerprints, figure_fingerprints, strict=True
+        )
+    )
+    assert all(len(context.data["measurements"]) == 1 for context in contexts)
 
 
 @pytest.mark.unit

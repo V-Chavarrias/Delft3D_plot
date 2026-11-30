@@ -133,6 +133,7 @@ class StatisticCacheFrame:
     component_names: tuple[str, ...]
     values: _Array
     segment_width_m: _Array | None
+    dependent_fingerprints: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -165,6 +166,29 @@ class _ProfileMeasurementOverlay:
 
     label: str
     measurement: ProfileMeasurement
+    baseline_time: datetime | None = None
+
+
+def _measurement_fingerprints(
+    overlays: tuple[_ProfileMeasurementOverlay, ...],
+) -> tuple[str, ...]:
+    return tuple(
+        overlay.measurement.fingerprint
+        if overlay.baseline_time is None
+        else fingerprint_artifact(
+            kind="figure",
+            schema_version=CACHE_SCHEMA_VERSION,
+            tool_version=__version__,
+            algorithm_version="river-km-measurement-baseline-1",
+            parameters={"baseline_time": overlay.baseline_time.isoformat()},
+            inputs=(overlay.measurement.fingerprint,),
+        )
+        for overlay in overlays
+    )
+
+
+def _frame_fingerprints(frame: StatisticCacheFrame) -> tuple[str, ...]:
+    return (frame.fingerprint, *frame.dependent_fingerprints)
 
 
 DiagnosticSink = Callable[[str], None]
@@ -2428,7 +2452,7 @@ def _comparison_values(
                 (
                     frame,
                     np.asarray(current[index] - base_current, dtype=np.float64),
-                    (frame.fingerprint, frames[0].fingerprint),
+                    (*_frame_fingerprints(frame), *_frame_fingerprints(frames[0])),
                 )
             )
         return tuple(result)
@@ -2463,9 +2487,9 @@ def _comparison_values(
                     "centres and component dimensions.",
                 )
 
-            comparison_fingerprints: tuple[str, ...] = (
-                current_frame.fingerprint,
-                reference_frame.fingerprint,
+            comparison_fingerprints = (
+                *_frame_fingerprints(current_frame),
+                *_frame_fingerprints(reference_frame),
             )
             values = current_values - reference_data
             if pair_index == 0:
@@ -2479,8 +2503,8 @@ def _comparison_values(
                 values = values - (baseline_current - baseline_reference)
                 base_current_index, base_reference_index = reference_pairs[0]
                 comparison_fingerprints += (
-                    frames[base_current_index].fingerprint,
-                    reference_frames[base_reference_index].fingerprint,
+                    *_frame_fingerprints(frames[base_current_index]),
+                    *_frame_fingerprints(reference_frames[base_reference_index]),
                 )
             elif comparison == "difference_simulation_relative":
                 values = difference_simulation_relative(
@@ -2498,7 +2522,7 @@ def _comparison_values(
 
     for frame, values in zip(frames, current, strict=True):
         values = np.asarray(values, dtype=np.float64)
-        frame_fingerprints = (frame.fingerprint,)
+        frame_fingerprints = _frame_fingerprints(frame)
         result.append((frame, values, frame_fingerprints))
     return tuple(result)
 
@@ -2542,7 +2566,15 @@ def _source_statistic_values(
                 "Region differences require matching river-kilometre centres "
                 "and component dimensions.",
             )
-        aligned_frames.append(frame)
+        aligned_frames.append(
+            replace(
+                frame,
+                dependent_fingerprints=(
+                    *frame.dependent_fingerprints,
+                    *_frame_fingerprints(right_frame),
+                ),
+            )
+        )
         differences.append(difference_regions(left, right))
     if not aligned_frames:
         raise RiverKmStatisticsPlotError(
@@ -2674,6 +2706,7 @@ def _plot_grouped_sources(
             results_by_source: list[
                 tuple[
                     _PlotSource,
+                    datetime,
                     dict[
                         datetime,
                         tuple[StatisticCacheFrame, _Array, tuple[str, ...]],
@@ -2716,12 +2749,16 @@ def _plot_grouped_sources(
                 )
                 if compared:
                     results_by_source.append(
-                        (source, {item[0].time: item for item in compared})
+                        (
+                            source,
+                            source_frames[0].time,
+                            {item[0].time: item for item in compared},
+                        )
                     )
             if not results_by_source:
                 continue
             common_times = set.intersection(
-                *(set(results) for _, results in results_by_source)
+                *(set(results) for _, _, results in results_by_source)
             )
             if not common_times:
                 report(
@@ -2730,13 +2767,13 @@ def _plot_grouped_sources(
                 )
                 continue
             ordered_times = tuple(sorted(common_times))
-            if any(set(results) != common_times for _, results in results_by_source):
+            if any(set(results) != common_times for _, _, results in results_by_source):
                 report(
                     f"Grouped figure {region_name!r} uses "
                     f"{len(ordered_times)} common output time(s)."
                 )
             component_labels: list[str] = []
-            for source, source_results in results_by_source:
+            for source, _, source_results in results_by_source:
                 first_values = source_results[ordered_times[0]][1]
                 count = first_values.shape[1] if first_values.ndim == 2 else 1
                 component_names = source_results[ordered_times[0]][
@@ -2762,7 +2799,7 @@ def _plot_grouped_sources(
                 frame_pieces: list[_Array] = []
                 source_fingerprints: list[str] = []
                 base_frame: StatisticCacheFrame | None = None
-                for _, source_results in results_by_source:
+                for _, _, source_results in results_by_source:
                     frame, values, fingerprints = source_results[time]
                     if base_frame is None:
                         base_frame = frame
@@ -2795,7 +2832,7 @@ def _plot_grouped_sources(
 
             render_analysis = analysis
             if len(results_by_source) > 1 or any(
-                source.partner_frames is not None for source, _ in results_by_source
+                source.partner_frames is not None for source, _, _ in results_by_source
             ):
                 render_analysis = analysis.model_copy(update={"display": "lines"})
             measurement_overlays: tuple[_ProfileMeasurementOverlay, ...] = ()
@@ -2805,17 +2842,20 @@ def _plot_grouped_sources(
                     statistic,
                 )
                 unique_measurements: dict[
-                    str,
-                    tuple[_PlotSource, ProfileMeasurement],
+                    tuple[str, datetime | None],
+                    tuple[_PlotSource, ProfileMeasurement, datetime | None],
                 ] = {}
-                for source, _ in results_by_source:
+                for source, source_baseline, _ in results_by_source:
                     if source.measurements is None:
                         continue
                     measurement = source.measurements.get(measurement_variable)
                     if measurement is not None:
+                        baseline = (
+                            source_baseline if comparison == "difference_time" else None
+                        )
                         unique_measurements.setdefault(
-                            measurement.fingerprint,
-                            (source, measurement),
+                            (measurement.fingerprint, baseline),
+                            (source, measurement, baseline),
                         )
                 measurement_overlays = tuple(
                     _ProfileMeasurementOverlay(
@@ -2825,8 +2865,9 @@ def _plot_grouped_sources(
                             else f"{source.label}: {analysis.measurements_label}"
                         ),
                         measurement,
+                        baseline,
                     )
-                    for source, measurement in unique_measurements.values()
+                    for source, measurement, baseline in unique_measurements.values()
                 )
             plotted, cached = _plot_comparison_views(
                 project,
@@ -2886,6 +2927,7 @@ def _profile_measurement_values(
         return None
     values = np.asarray(match.values, dtype=np.float64)
     if comparison == "difference_time":
+        baseline_time = overlay.baseline_time or baseline_time
         if baseline_time is None:
             raise RiverKmStatisticsPlotError(
                 "V-MEA-007",
@@ -2929,7 +2971,7 @@ def _add_profile_measurement_overlays(
     y_limit: AxisLimit | None,
     report: DiagnosticSink,
     *,
-    seen: set[tuple[str, datetime]] | None = None,
+    seen: set[tuple[str, datetime, datetime | None]] | None = None,
 ) -> tuple[Mapping[str, object], ...]:
     if not overlays or comparison in _DIFFERENCE_COMPARISONS:
         return ()
@@ -2950,7 +2992,13 @@ def _add_profile_measurement_overlays(
         if result is None:
             continue
         match, values = result
-        identity = (overlay.measurement.fingerprint, match.time)
+        identity = (
+            overlay.measurement.fingerprint,
+            match.time,
+            (overlay.baseline_time or baseline_time)
+            if comparison == "difference_time"
+            else None,
+        )
         if view_name == "profile_all_times" and identity in seen_measurements:
             continue
         seen_measurements.add(identity)
@@ -2999,7 +3047,11 @@ def _add_time_series_measurement_overlays(
 ) -> tuple[Mapping[str, object], ...]:
     if not overlays or comparison in _DIFFERENCE_COMPARISONS:
         return ()
-    if comparison == "difference_time" and baseline_time is None:
+    if (
+        comparison == "difference_time"
+        and baseline_time is None
+        and any(overlay.baseline_time is None for overlay in overlays)
+    ):
         raise RiverKmStatisticsPlotError(
             "V-MEA-007",
             "A difference_time measurement overlay has no baseline time.",
@@ -3031,12 +3083,17 @@ def _add_time_series_measurement_overlays(
             continue
         values = np.asarray(match.values, dtype=np.float64)
         if comparison == "difference_time":
-            assert baseline_time is not None
+            effective_baseline = overlay.baseline_time or baseline_time
+            if effective_baseline is None:
+                raise RiverKmStatisticsPlotError(
+                    "V-MEA-007",
+                    "A difference_time measurement overlay has no baseline time.",
+                )
             try:
                 baseline = match_profile_measurement(
                     overlay.measurement,
                     statistic,
-                    baseline_time,
+                    effective_baseline,
                     analysis.measurements_time_tolerance,
                 )
             except ProfileMeasurementError as error:
@@ -3045,7 +3102,7 @@ def _add_time_series_measurement_overlays(
                 report(
                     f"V-MEA-004: no baseline measurement for {overlay.label!r} "
                     f"is within {analysis.measurements_time_tolerance} of "
-                    f"{baseline_time.isoformat()}."
+                    f"{effective_baseline.isoformat()}."
                 )
                 continue
             index = int(np.argmin(np.abs(baseline.river_km - match.river_km)))
@@ -3148,9 +3205,7 @@ def _plot_profiles(
         comparison,
     )
     limit_pairs = _paired_limits(x_limits, y_limits)
-    measurement_fingerprints = tuple(
-        overlay.measurement.fingerprint for overlay in measurement_overlays
-    )
+    measurement_fingerprints = _measurement_fingerprints(measurement_overlays)
     hooks = project.effective_hooks(analysis)
     # "rebuild" hooks may change the figure, so each image is then built fresh.
     reuse_templates = not hooks or figure_config.hooks_mode == "per_image"
@@ -3377,9 +3432,7 @@ def _plot_profile_all_times(
     values_by_line: list[_Array] = []
     line_labels: list[str] = []
     source_fingerprints: list[str] = []
-    measurement_fingerprints = tuple(
-        overlay.measurement.fingerprint for overlay in measurement_overlays
-    )
+    measurement_fingerprints = _measurement_fingerprints(measurement_overlays)
     for frame, data, frame_fingerprints in zip(
         times, values, fingerprints, strict=True
     ):
@@ -3474,7 +3527,7 @@ def _plot_profile_all_times(
             y_limits=y_limit,
         )
         measurement_data: list[Mapping[str, object]] = []
-        seen_measurements: set[tuple[str, datetime]] = set()
+        seen_measurements: set[tuple[str, datetime, datetime | None]] = set()
         for frame in times:
             measurement_data.extend(
                 _add_profile_measurement_overlays(
@@ -3739,9 +3792,7 @@ def _plot_time_series(
     first = times[0]
     figure_config = project.effective_figure(analysis)
     statistic_text, unit_text = _value_label(variable, statistic, project)
-    measurement_fingerprints = tuple(
-        overlay.measurement.fingerprint for overlay in measurement_overlays
-    )
+    measurement_fingerprints = _measurement_fingerprints(measurement_overlays)
     time_values = np.asarray(
         [mdates.date2num(time) for time in axis_times],
         dtype=np.float64,

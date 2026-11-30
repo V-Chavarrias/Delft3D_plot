@@ -321,6 +321,10 @@ measurement location within `measurements_km_tolerance`. For `difference_time`,
 the entire measurement series is offset by the measurement nearest the first
 model time, within `measurements_time_tolerance`. If that baseline is missing
 or non-finite, the overlay is skipped and `V-MEA-004` is logged.
+For grouped `difference_time` figures, each measurement overlay uses its
+source's first matched model time, even when the initial difference is not
+plotted. A shared measurement with different source baselines is shown once
+per distinct baseline.
 
 Use `fraction_grouping` to sum per-fraction SMB statistics into grain-size
 classes. It applies only to the named variables, and those names must also

@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import csv
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -14,6 +15,7 @@ import pytest
 from pydantic import ValidationError
 
 from d3dplot import __version__
+from d3dplot.analyses.river_km_statistics import plot as river_plot
 from d3dplot.analyses.river_km_statistics.config import (
     RiverKmStatisticsConfig,
 )
@@ -442,9 +444,109 @@ def test_region_difference_matches_on_morphological_time_axis() -> None:
         context="region difference",
     )
 
-    assert frames == (left,)
+    assert frames[0].path == left.path
+    assert frames[0].fingerprint == left.fingerprint
+    assert frames[0].dependent_fingerprints == (right.fingerprint,)
     np.testing.assert_array_equal(values[0], [2.0])
     assert not messages
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("comparison", "changed_field", "changed_index"),
+    [
+        ("value", "partner_frames", 1),
+        ("value", "frames", 1),
+        ("difference_time", "partner_frames", 0),
+        ("difference_simulation", "reference_partner_frames", 1),
+        ("difference_simulation_time", "reference_partner_frames", 0),
+    ],
+)
+def test_grouped_region_difference_fingerprints_cover_both_inputs_and_baselines(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    comparison: str,
+    changed_field: str,
+    changed_index: int,
+) -> None:
+    start = datetime(2021, 1, 1, tzinfo=UTC)
+    project = ProjectConfig.model_validate(
+        {
+            "simulations": [
+                {"path": str(tmp_path / "reference"), "label": "reference"},
+                {"path": str(tmp_path / "current"), "label": "current"},
+            ],
+            "reference_simulation": "reference",
+            "analyses": [
+                {
+                    "analysis": "river_km_statistics",
+                    "variables": ["bed_level"],
+                    "regions": [{"name": "region", "polygon": "region.shp"}],
+                    "river_km": {"file": "rkm.csv", "sets": {"test": [0.25]}},
+                    "statistics": ["mean"],
+                    "comparisons": [comparison],
+                }
+            ],
+        }
+    )
+    analysis = project.analyses[0]
+    assert isinstance(analysis, RiverKmStatisticsConfig)
+    times = (start, start + timedelta(days=1))
+    fields = {
+        name: tuple(
+            _mean_frame(offset + i, time, offset + i) for i, time in enumerate(times)
+        )
+        for name, offset in (
+            ("frames", 0),
+            ("partner_frames", 10),
+            ("reference_frames", 20),
+            ("reference_partner_frames", 30),
+        )
+    }
+    layout = OutputLayout(tmp_path / "output")
+    guard = initialize_output_root(layout, tool_version=__version__)
+    fingerprints: list[tuple[tuple[str, ...], ...]] = []
+    plotted_values: list[tuple[np.ndarray, ...]] = []
+
+    def capture(*args: Any, **kwargs: Any) -> tuple[tuple[Path, ...], tuple[Path, ...]]:
+        fingerprints.append(args[13])
+        plotted_values.append(args[12])
+        return (), ()
+
+    monkeypatch.setattr(river_plot, "_plot_comparison_views", capture)
+
+    def plot() -> None:
+        source = river_plot._PlotSource(
+            label="left - right", simulation=project.simulations[1], **fields
+        )
+        river_plot._plot_grouped_sources(
+            project,
+            analysis,
+            project.simulations[1],
+            layout,
+            guard,
+            "current",
+            "left_minus_right",
+            "test",
+            "bed_level",
+            (source,),
+            analysis_index=0,
+            provenance_path=None,
+            fresh_figures=False,
+            report=lambda message: None,
+        )
+
+    plot()
+    changed = list(fields[changed_field])
+    old = changed[changed_index]
+    changed[changed_index] = replace(
+        old, fingerprint=old.fingerprint + "-changed", values=old.values + 1.0
+    )
+    fields[changed_field] = tuple(changed)
+    plot()
+
+    assert not np.array_equal(plotted_values[0][-1], plotted_values[1][-1])
+    assert fingerprints[0][-1] != fingerprints[1][-1]
 
 
 @pytest.mark.unit
