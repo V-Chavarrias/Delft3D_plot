@@ -53,7 +53,7 @@ from d3dplot.store.paths import (
 )
 from d3dplot.validate.report import ValidationIssue
 from d3dplot.variables.context import QuantityContext, QuantityRequest
-from d3dplot.variables.engine import QuantityEngine
+from d3dplot.variables.engine import QuantityEngine, grain_size_selection_issue
 from d3dplot.variables.geometry import GridGeometry
 from d3dplot.variables.registry import (
     UnknownVariableError,
@@ -747,6 +747,15 @@ class Map2DTaskProcessor:
                 and analysis_key not in self._river_km_analyses
             ):
                 raise ValueError(f"Unknown map analysis key: {analysis_key!r}.")
+
+            for request in selection.quantities:
+                issue = grain_size_selection_issue(
+                    get_variable_spec(request.requested_name),
+                    request,
+                    location=f"{analysis_key}/{request.requested_name}",
+                )
+                if issue is not None:
+                    raise Map2DProcessError(issue)
 
             cache_requests: list[OutputCacheRequest] = []
             for entry in selection.selected_entries:

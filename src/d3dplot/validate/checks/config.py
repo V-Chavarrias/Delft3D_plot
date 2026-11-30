@@ -46,7 +46,43 @@ def validate_project_config(config: ProjectConfig) -> ValidationReport:
     _check_axis_limit_rows(config, issues)
     _check_section_limit_rows(config, issues)
     _check_limit_coverage(config, issues)
+    _check_grain_size_fraction_selections(config, issues)
     return ValidationReport(tuple(issues))
+
+
+def _check_grain_size_fraction_selections(
+    config: ProjectConfig, issues: list[ValidationIssue]
+) -> None:
+    from d3dplot.analyses.map2d.config import Map2DConfig
+    from d3dplot.analyses.river_km_statistics.config import RiverKmStatisticsConfig
+    from d3dplot.variables.context import QuantityRequest
+    from d3dplot.variables.engine import grain_size_selection_issue
+    from d3dplot.variables.registry import UnknownVariableError, get_variable_spec
+
+    for index, analysis in enumerate(config.analyses):
+        if not isinstance(
+            analysis, (Map2DConfig, RiverKmStatisticsConfig, ProfileConfig)
+        ):
+            continue
+        fractions = (
+            None if isinstance(analysis.fractions, str) else tuple(analysis.fractions)
+        )
+        for variable in analysis.variables:
+            try:
+                spec = get_variable_spec(variable)
+            except UnknownVariableError:
+                continue
+            issue = grain_size_selection_issue(
+                spec,
+                QuantityRequest(
+                    variable,
+                    fractions=fractions,
+                    sum_fractions=analysis.sum_fractions,
+                ),
+                location=f"analyses[{index}].variables",
+            )
+            if issue is not None:
+                issues.append(issue)
 
 
 def _format_location(

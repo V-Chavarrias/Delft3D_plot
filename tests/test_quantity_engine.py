@@ -396,6 +396,38 @@ def test_active_area_threshold_equality_and_fraction_selection() -> None:
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize(
+    "name",
+    [
+        "dm",
+        "dg",
+        "d10",
+        "d50",
+        "d90",
+        "mean_grain_size_arithmetic",
+        "mean_grain_size_geometric",
+        "grain_size_percentile",
+    ],
+)
+@pytest.mark.parametrize("selection", [{"fractions": (1,)}, {"sum_fractions": True}])
+def test_grain_size_mixture_rejects_fraction_selections(
+    name: str, selection: dict[str, Any]
+) -> None:
+    session = _MemoryMapSession({"mesh2d_lyrfrac": np.array([[[0.25, 0.75]]])})
+    quantities = QuantityEngine().at_time(
+        session,
+        _entry(),
+        QuantityContext(sediment_diameters_m=(0.001, 0.01)),
+    )
+
+    with pytest.raises(QuantityEngineError) as error:
+        quantities.get(QuantityRequest(name, **selection))
+
+    assert error.value.issue.code == "V-VAR-003"
+    assert not session.read_counts
+
+
+@pytest.mark.unit
 @pytest.mark.parametrize("name", ["dm", "dg"])
 def test_mean_grain_size_is_nan_for_empty_bed_layers(name: str) -> None:
     session = _MemoryMapSession(
@@ -652,13 +684,6 @@ def test_all_2d_quantities_match_synthetic_analytic_values(
                 quantities.get(f"d{percentile}")[face, 0],
                 expected[f"d{percentile}"],
             )
-        selected_percentile = quantities.get(
-            QuantityRequest(requested_name="d50", fractions=(1,))
-        )
-        np.testing.assert_allclose(
-            selected_percentile[face, 0],
-            expected["d50"],
-        )
 
 
 @pytest.mark.integration

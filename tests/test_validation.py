@@ -85,6 +85,21 @@ def test_v_cfg_001_collects_pydantic_errors() -> None:
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize("selection", [{"fractions": [1]}, {"sum_fractions": True}])
+def test_validation_rejects_fraction_operations_on_grain_size(
+    selection: dict[str, Any],
+) -> None:
+    data = _minimal_data()
+    data["analyses"][0].update({"variables": ["d50"], **selection})
+
+    config, report = validate_config(data)
+
+    assert config is not None
+    assert [issue.code for issue in report.issues] == ["V-VAR-003"]
+    assert report.issues[0].location == "analyses[0].variables"
+
+
+@pytest.mark.unit
 @pytest.mark.parametrize("reference", ["missing", -1, 1])
 def test_v_cfg_002_requires_a_valid_reference_simulation(
     reference: str | int,

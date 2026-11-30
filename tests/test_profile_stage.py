@@ -130,6 +130,15 @@ def test_profile_selections_reject_fractions_for_a_non_sediment_variable() -> No
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize("options", [{"fractions": [1]}, {"sum_fractions": True}])
+def test_profile_selections_reject_fraction_operations_on_grain_size(
+    options: dict[str, Any],
+) -> None:
+    with pytest.raises(ProfileStageError, match="V-VAR-003"):
+        profile_selections(_profile_config(variables=["d50"], **options))
+
+
+@pytest.mark.unit
 def test_limit_rows_use_automatic_limits_for_a_missing_comparison() -> None:
     configured = {
         "mean_grain_size_arithmetic": {"difference_time": [[None, None], [-0.03, 0.03]]}

@@ -34,6 +34,13 @@ from d3dplot.variables.sampling import GridSampling, Sampling, SamplingPlan
 _Array = Any
 np: Any = import_module("numpy")
 _logger = logging.getLogger(__name__)
+_GRAIN_SIZE_MIXTURE_QUANTITIES = frozenset(
+    {
+        "mean_grain_size_arithmetic",
+        "mean_grain_size_geometric",
+        "grain_size_percentile",
+    }
+)
 
 _VERTICAL_INTERFACES_SPEC = VariableSpec(
     name="vertical_interfaces",
@@ -84,6 +91,26 @@ class QuantityEngineError(RuntimeError):
     def __init__(self, issue: ValidationIssue) -> None:
         self.issue = issue
         super().__init__(issue.message)
+
+
+def grain_size_selection_issue(
+    spec: VariableSpec, request: QuantityRequest, *, location: str
+) -> ValidationIssue | None:
+    """Reject fraction operations on mixture grain-size descriptors."""
+    if spec.name not in _GRAIN_SIZE_MIXTURE_QUANTITIES or (
+        request.fractions is None and not request.sum_fractions
+    ):
+        return None
+    return ValidationIssue(
+        code="V-VAR-003",
+        level="error",
+        location=location,
+        message=(
+            f"Quantity {request.requested_name!r} describes the full sediment "
+            "mixture and does not support fractions or sum_fractions."
+        ),
+        hint="Remove the fraction selection and summation; select bed layers instead.",
+    )
 
 
 class QuantityEngine:
@@ -174,6 +201,11 @@ class QuantityTimeSession:
             self._entry.local_index,
         )
         spec = self.resolve_spec(normalized_request)
+        issue = grain_size_selection_issue(
+            spec, normalized_request, location=f"sub-run {self._entry.subrun}"
+        )
+        if issue is not None:
+            raise QuantityEngineError(issue)
         if spec.location is VariableLocation.LINE and isinstance(
             normalized_request.sampling, GridSampling
         ):

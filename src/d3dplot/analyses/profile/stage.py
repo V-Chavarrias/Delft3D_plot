@@ -68,8 +68,12 @@ from d3dplot.store import (
     fingerprint_artifact,
     fingerprint_small_input,
 )
-from d3dplot.variables.context import QuantityContext
-from d3dplot.variables.engine import QuantityEngine, QuantityEngineError
+from d3dplot.variables.context import QuantityContext, QuantityRequest
+from d3dplot.variables.engine import (
+    QuantityEngine,
+    QuantityEngineError,
+    grain_size_selection_issue,
+)
 from d3dplot.variables.geometry import GridGeometry
 from d3dplot.variables.line_crossings_cache import (
     LineInputError,
@@ -168,6 +172,21 @@ def profile_selections(analysis: ProfileConfig) -> tuple[ProfileSelection, ...]:
             spec = get_variable_spec(name)
         except UnknownVariableError as error:
             raise ProfileStageError(str(error)) from error
+        issue = grain_size_selection_issue(
+            spec,
+            QuantityRequest(
+                name,
+                fractions=(
+                    None
+                    if isinstance(analysis.fractions, str)
+                    else tuple(analysis.fractions)
+                ),
+                sum_fractions=analysis.sum_fractions,
+            ),
+            location=name,
+        )
+        if issue is not None:
+            raise ProfileStageError(f"{issue.code}: {issue.message}")
         if not isinstance(analysis.fractions, str) and "nSedTot" not in spec.extra_dims:
             raise ProfileStageError(
                 f"PRF variable {name!r} has no sediment fraction dimension; remove "

@@ -316,6 +316,11 @@ accepting invalid segment geometry or overlapping segments; overlapping faces
 are still assigned deterministically to the lower segment index and remain
 available to diagnostics.
 
+Grain-size mixture quantities (`dm`, `dg`, `d10`, `d50`, and `d90`) use
+all sediment fractions. They accept bed-layer selection but reject explicit
+`fractions` or `sum_fractions: true` with `V-VAR-003`. Use separate analyses
+when other variables need fraction selections.
+
 For river-km `time_series` plots, measurement overlays use the closest
 measurement location within `measurements_km_tolerance`. For `difference_time`,
 the entire measurement series is offset by the measurement nearest the first

@@ -6,6 +6,7 @@ from __future__ import annotations
 import csv
 import json
 import sys
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 from types import ModuleType
@@ -144,7 +145,7 @@ def test_map2d_processor_writes_analytic_and_selected_quantities(
             QuantityRequest("water_depth"),
             QuantityRequest("Fr"),
             QuantityRequest("vorticity"),
-            QuantityRequest("d50", fractions=(1,), layers=(1,)),
+            QuantityRequest("d50", layers=(1,)),
             QuantityRequest("dzetadt"),
         ),
         selection=TimeSelectionResult((entry,), (), ()),
@@ -163,6 +164,12 @@ def test_map2d_processor_writes_analytic_and_selected_quantities(
         guard,
         analysis_keys=("map2d-0",),
     )
+    invalid_selection = replace(
+        selection, quantities=(QuantityRequest("d50", fractions=(1,)),)
+    )
+    with pytest.raises(Map2DProcessError) as error:
+        processor.attach_output_cache_states((invalid_selection,), {"map2d-0": "never"})
+    assert error.value.issue.code == "V-VAR-003"
     with DiagnosticLog.for_project(
         (layout,),
         tool_version=__version__,
@@ -233,7 +240,7 @@ def test_map2d_processor_writes_analytic_and_selected_quantities(
             expected["d50"],
             rtol=1e-6,
         )
-        assert dataset.getncattr("selection") == "fraction-1-layer-1-d50"
+        assert dataset.getncattr("selection") == "layer-1-d50"
     with netCDF4.Dataset(paths_by_variable["water_level_rate"], mode="r") as dataset:
         np.testing.assert_allclose(
             dataset.variables["values"][face],
