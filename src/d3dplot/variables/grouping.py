@@ -57,18 +57,8 @@ def sediment_class_membership(
             "Provide one unique, non-empty trimmed label per sediment-size class."
         )
 
-    masks = [diameters < limits[0]]
-    if limits.size == 1:
-        masks.append(diameters >= limits[0])
-    else:
-        for index in range(1, limits.size):
-            upper_mask = (
-                diameters <= limits[index]
-                if index == limits.size - 1
-                else diameters < limits[index]
-            )
-            masks.append((diameters >= limits[index - 1]) & upper_mask)
-        masks.append(diameters > limits[-1])
+    class_indices = np.searchsorted(limits, diameters, side="right")
+    masks = [class_indices == index for index in range(limits.size + 1)]
 
     memberships: list[ClassMembership] = []
     for label, mask in zip(class_labels, masks, strict=True):

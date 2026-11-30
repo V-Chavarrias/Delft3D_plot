@@ -356,11 +356,11 @@ analyses:
 ```
 
 `limits_m` must be positive and strictly increasing. With the example above,
-diameters below 2 mm are `sand`, diameters from 2 mm through 16 mm are `fine
-gravel`, and diameters above 16 mm are `coarse gravel`. Classes with no
-selected fractions are omitted. Grouping requires finite positive grain
-diameters in the model's `.sed` input and cannot be combined with
-`sum_fractions`.
+diameters below 2 mm are `sand`, diameters from 2 mm to less than 16 mm are
+`fine gravel`, and diameters of 16 mm or more are `coarse gravel`. A diameter
+exactly on any limit belongs to the higher-size class. Classes with no selected
+fractions are omitted. Grouping requires finite positive grain diameters in the
+model's `.sed` input and cannot be combined with `sum_fractions`.
 
 The current schema recognizes the built-in `map1d`, `map2d`, and
 `river_km_statistics` analyses. A map1d analysis uses explicit one-dimensional

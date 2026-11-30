@@ -57,6 +57,7 @@ from d3dplot.variables.geometry import GridGeometry
 from d3dplot.variables.grouping import (
     SedimentGroupingError,
     group_sediment_fraction_components,
+    sediment_class_membership,
 )
 from d3dplot.variables.registry import get_variable_spec
 
@@ -802,7 +803,7 @@ def test_dominant_is_a_time_average_result_not_a_spatial_statistic() -> None:
 
 
 @pytest.mark.unit
-def test_sediment_grouping_uses_matlab_custom_boundaries_and_sums_components() -> None:
+def test_sediment_grouping_assigns_exact_limits_upward_and_sums_components() -> None:
     grouped, names = group_sediment_fraction_components(
         [[1.0, 2.0, 3.0, 4.0, 5.0], [10.0, 20.0, 30.0, 40.0, 50.0]],
         [0.001, 0.002, 0.010, 0.016, 0.020],
@@ -811,7 +812,18 @@ def test_sediment_grouping_uses_matlab_custom_boundaries_and_sums_components() -
     )
 
     assert names == ("sand", "fine gravel", "coarse gravel")
-    np.testing.assert_array_equal(grouped, [[1.0, 9.0, 5.0], [10.0, 90.0, 50.0]])
+    np.testing.assert_array_equal(grouped, [[1.0, 5.0, 9.0], [10.0, 50.0, 90.0]])
+
+
+@pytest.mark.unit
+def test_sediment_grouping_assigns_single_limit_equality_upward() -> None:
+    membership = sediment_class_membership(
+        [0.001, 0.002],
+        [0.002],
+        ["fine", "coarse"],
+    )
+
+    assert membership == (("fine", (0,)), ("coarse", (1,)))
 
 
 @pytest.mark.unit
