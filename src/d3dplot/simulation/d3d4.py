@@ -26,7 +26,7 @@ from d3dplot.store.fingerprint import (
     fingerprint_artifact,
     fingerprint_small_input,
 )
-from d3dplot.store.guard import OutputWriteGuard
+from d3dplot.store.guard import OutputWriteError, OutputWriteGuard
 from d3dplot.store.layout import OutputLayout
 
 _TRIM_PREFIX = "trim-"
@@ -126,11 +126,18 @@ def write_topology(
             if morphodynamic
             else None
         )
-    with atomic_path(path, guard) as temporary:
-        with netCDF4.Dataset(str(temporary), mode="w") as dataset:
-            _write_topology_dataset(
-                dataset, mesh, times, _time_units(mdu), morft, bed_series
-            )
+    try:
+        with atomic_path(path, guard) as temporary:
+            with netCDF4.Dataset(str(temporary), mode="w") as dataset:
+                _write_topology_dataset(
+                    dataset, mesh, times, _time_units(mdu), morft, bed_series
+                )
+    except OutputWriteError:
+        raise
+    except (OSError, RuntimeError, TypeError, ValueError) as error:
+        raise OutputWriteError(
+            f"Could not write D3D4 topology cache: {error}"
+        ) from error
 
 
 class D3D4MapDataset:

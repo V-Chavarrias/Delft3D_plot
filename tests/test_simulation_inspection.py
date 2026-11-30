@@ -72,6 +72,31 @@ def test_inspection_reports_phases_to_log(synthetic_case: Path, tmp_path: Path) 
 
 
 @pytest.mark.integration
+def test_inspection_cache_write_failure_uses_output_write_code(
+    synthetic_case: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    simulation = _discover(synthetic_case / "simulations" / "r001")
+
+    def fail_write(*args: object, **kwargs: object) -> None:
+        raise OSError("disk full")
+
+    monkeypatch.setattr(inspection, "_write_netcdf", fail_write)
+
+    result, report = inspect_simulation(
+        simulation,
+        OutputLayout(tmp_path / "d3dplot"),
+        crs=None,
+        forbidden_roots=(),
+    )
+
+    assert result is None
+    assert "V-OUT-041" in {issue.code for issue in report.errors}
+    assert "V-OUT-002" not in {issue.code for issue in report.errors}
+
+
+@pytest.mark.integration
 def test_inspection_matches_dfm_tools_and_reuses_cache(
     synthetic_case: Path,
     tmp_path: Path,
@@ -699,6 +724,41 @@ def test_configured_time_zone_conflict_uses_map_offset(
     assert TimeAxis.from_cache(result.times_path).source_utc_offset == "+01:00"
 
 
+@pytest.mark.unit
+def test_unresolved_time_zone_falls_back_to_utc_with_warning() -> None:
+    subrun = SimpleNamespace(
+        folder=Path("subrun"),
+        mdu=SimpleNamespace(tzone=float("nan"), tzone_explicit=False),
+    )
+
+    zone, conflicts, config_issue = inspection._time_zone_for_subrun(
+        subrun,  # type: ignore[arg-type]
+        units=None,
+        configured_time_zone=None,
+    )
+
+    assert zone is UTC
+    assert conflicts == ("No model time-zone offset is available; using UTC",)
+    assert config_issue is None
+
+
+@pytest.mark.unit
+def test_missing_map_read_error_uses_missing_file_code() -> None:
+    assert inspection._map_read_error_code(FileNotFoundError("missing")) == "V-OUT-001"
+    assert inspection._map_read_error_code(OSError("unreadable")) == "V-OUT-002"
+
+
+@pytest.mark.unit
+def test_missing_map_file_is_reported_as_missing(tmp_path: Path) -> None:
+    missing_map = tmp_path / "missing_map.nc"
+    result, issues = inspection._inspect_subrun_time_candidate(
+        SimpleNamespace(map_files=(missing_map,)),  # type: ignore[arg-type]
+    )
+
+    assert result is None
+    assert [issue.code for issue in issues] == ["V-OUT-001"]
+
+
 @pytest.mark.integration
 def test_restart_boundary_morphological_mismatch_is_rejected(
     synthetic_case: Path,
@@ -757,6 +817,38 @@ def test_restart_boundary_bed_level_mismatch_is_reported(
 
     assert result is not None, report.to_text()
     assert "V-OUT-033" in {issue.code for issue in report.warnings}
+
+
+@pytest.mark.integration
+def test_boundary_bed_read_failure_is_warning_not_map_error(
+    synthetic_case: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    simulation = _discover(synthetic_case / "simulations" / "r001")
+
+    def fail_boundary_comparison(*args: object, **kwargs: object) -> bool:
+        raise OSError("temporary read failure")
+
+    monkeypatch.setattr(
+        inspection,
+        "_compare_boundary_bed_levels",
+        fail_boundary_comparison,
+    )
+
+    result, report = inspect_simulation(
+        simulation,
+        OutputLayout(tmp_path / "d3dplot"),
+        crs=None,
+        forbidden_roots=(),
+    )
+
+    assert result is not None, report.to_text()
+    assert "V-OUT-002" not in {issue.code for issue in report.errors}
+    assert any(
+        issue.code == "V-OUT-033" and "temporary read failure" in issue.message
+        for issue in report.warnings
+    )
 
 
 @pytest.mark.integration

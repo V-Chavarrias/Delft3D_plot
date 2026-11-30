@@ -432,7 +432,18 @@ def inspect_simulation(
         )
         try:
             write_topology(subrun.d3d4_run, subrun.mdu, topology, guard)
-        except (KeyError, OSError, OutputWriteError, ValueError) as error:
+        except OutputWriteError as error:
+            issues.append(
+                _issue(
+                    "V-OUT-041",
+                    "error",
+                    topology,
+                    f"Could not write the D3D4 mesh cache: {error}",
+                    "Choose a writable output root outside forbidden roots.",
+                )
+            )
+            return None, ValidationReport(tuple(issues))
+        except (KeyError, OSError, ValueError) as error:
             issues.append(
                 _issue(
                     "V-OUT-002",
@@ -638,7 +649,25 @@ def inspect_simulation(
                 log=progress,
             )
             progress(f"Writing the grid cache {grid_paths[0]}.")
-            _write_netcdf(grid_paths[0], grid_dataset, guard)
+            try:
+                _write_netcdf(grid_paths[0], grid_dataset, guard)
+            except (
+                OSError,
+                OutputWriteError,
+                RuntimeError,
+                TypeError,
+                ValueError,
+            ) as error:
+                issues.append(
+                    _issue(
+                        "V-OUT-041",
+                        "error",
+                        grid_paths[0],
+                        f"Could not serialize the grid cache: {error}",
+                        "Check the output filesystem and available disk space.",
+                    )
+                )
+                return None, ValidationReport(tuple(issues))
         except _InspectionFailure as error:
             issues.append(error.issue)
             return None, ValidationReport(tuple(issues))
@@ -664,7 +693,7 @@ def inspect_simulation(
         ) as error:
             issues.append(
                 _issue(
-                    "V-OUT-002",
+                    _map_read_error_code(error),
                     "error",
                     reference.folder,
                     f"Could not build the merged grid: {error}",
@@ -707,7 +736,7 @@ def inspect_simulation(
         except (OSError, RuntimeError, TypeError, ValueError) as error:
             issues.append(
                 _issue(
-                    "V-OUT-002",
+                    "V-OUT-041",
                     "error",
                     merge_plan_path,
                     f"Could not serialize the merge-plan cache: {error}",
@@ -738,7 +767,7 @@ def inspect_simulation(
         except (OSError, RuntimeError, TypeError, ValueError) as error:
             issues.append(
                 _issue(
-                    "V-OUT-002",
+                    "V-OUT-041",
                     "error",
                     times_path,
                     f"Could not serialize the time-quality cache: {error}",
@@ -984,7 +1013,7 @@ def _inspect_subrun_time_candidate(
     ) as error:
         return None, (
             _issue(
-                "V-OUT-002",
+                _map_read_error_code(error),
                 "error",
                 path,
                 f"Candidate map-time metadata could not be read: {error}",
@@ -1052,7 +1081,7 @@ def _inspect_subrun_time_metadata(
         ) as error:
             issues.append(
                 _issue(
-                    "V-OUT-002",
+                    _map_read_error_code(error),
                     "error",
                     path,
                     f"Map time metadata could not be read: {error}",
@@ -1331,7 +1360,7 @@ def _inspect_subrun_metadata(
         ) as error:
             issues.append(
                 _issue(
-                    "V-OUT-002",
+                    _map_read_error_code(error),
                     "error",
                     path,
                     f"Map topology metadata could not be read: {error}",
@@ -1737,19 +1766,6 @@ def _prepare_time_axis(
         )
         if config_issue is not None:
             issues.append(config_issue)
-        if zone is None:
-            issues.append(
-                _issue(
-                    "V-OUT-002",
-                    "error",
-                    subrun.folder,
-                    "The model time zone could not be resolved.",
-                    "Set a fixed project time_zone or provide a valid MDU Tzone.",
-                )
-            )
-            records_by_subrun[subrun.index] = []
-            continue
-
         for conflict in conflicts:
             timezone_conflicts.setdefault(conflict, set()).add(subrun.index)
         if source_utc_offset is None:
@@ -2037,6 +2053,7 @@ def _prepare_time_axis(
         if check_boundary_duplicates and boundary_selected:
             for cached_key in [key for key in bed_cache if key[0] < previous.index]:
                 del bed_cache[cached_key]
+            comparison_error: str | None = None
             try:
                 comparison = _compare_boundary_bed_levels(
                     previous,
@@ -2055,25 +2072,17 @@ def _prepare_time_axis(
                 TypeError,
                 ValueError,
             ) as error:
-                issues.append(
-                    _issue(
-                        "V-OUT-002",
-                        "error",
-                        simulation.root,
-                        (
-                            f"Could not compare bed levels at the restart "
-                            f"boundary between sub-runs {previous.index} and "
-                            f"{following.index}: {error}"
-                        ),
-                        "Restore readable bed-level values in the boundary outputs.",
-                    )
-                )
+                comparison_error = str(error)
                 comparison = None
             if comparison is not True:
                 detail = (
                     "bed-level values differ"
                     if comparison is False
-                    else "bed-level values could not be compared"
+                    else (
+                        f"bed-level values could not be compared: {comparison_error}"
+                        if comparison_error is not None
+                        else "bed-level values could not be compared"
+                    )
                 )
                 issues.append(
                     ValidationIssue(
@@ -2118,7 +2127,7 @@ def _time_zone_for_subrun(
     subrun: SubRun,
     units: str | None,
     configured_time_zone: str | None,
-) -> tuple[timezone | None, tuple[str, ...], ValidationIssue | None]:
+) -> tuple[timezone, tuple[str, ...], ValidationIssue | None]:
     map_zone = timezone_from_cf_units(units)
     configuration_issue: ValidationIssue | None = None
     configured_zone: timezone | None = None
@@ -2151,6 +2160,9 @@ def _time_zone_for_subrun(
         selected_zone = mdu_zone
 
     conflicts: list[str] = []
+    if selected_zone is None:
+        selected_zone = UTC
+        conflicts.append("No model time-zone offset is available; using UTC")
     selected_text = offset_text(selected_zone) if selected_zone else None
     if map_zone is not None and subrun.mdu.tzone_explicit and mdu_zone is not None:
         if offset_text(map_zone) != offset_text(mdu_zone):
@@ -2682,7 +2694,7 @@ def _build_merge_plan(
             ValueError,
         ) as error:
             raise _failure(
-                "V-OUT-002",
+                _map_read_error_code(error),
                 path,
                 (
                     "Could not read face or edge identity for merge-plan "
@@ -3705,6 +3717,10 @@ def _issue(
         message=message,
         hint=hint,
     )
+
+
+def _map_read_error_code(error: BaseException) -> str:
+    return "V-OUT-001" if isinstance(error, FileNotFoundError) else "V-OUT-002"
 
 
 def _failure(
