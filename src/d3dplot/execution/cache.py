@@ -3,7 +3,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from importlib import import_module
@@ -78,8 +78,14 @@ def decide_cache(
 
 def read_cache_fingerprints(
     paths: Sequence[str | Path],
+    *,
+    on_error: Callable[[Path, CacheFingerprintReadError], None] | None = None,
 ) -> dict[Path, str | None]:
-    """Read each existing NetCDF output fingerprint at most once."""
+    """Read each existing NetCDF output fingerprint at most once.
+
+    By default, unreadable files raise ``CacheFingerprintReadError``. Callers
+    with a recovery policy may handle individual file errors through ``on_error``.
+    """
     netcdf4 = cast(_NetCDF4Module, import_module("netCDF4"))
     fingerprints: dict[Path, str | None] = {}
     for path in paths:
@@ -89,23 +95,34 @@ def read_cache_fingerprints(
         if not cache_path.exists():
             fingerprints[cache_path] = None
             continue
-        if not cache_path.is_file():
-            raise CacheFingerprintReadError(
-                f"Cache fingerprint target is not a regular file: {cache_path}"
-            )
         try:
+            if not cache_path.is_file():
+                raise CacheFingerprintReadError(
+                    f"Cache fingerprint target is not a regular file: {cache_path}"
+                )
             with netcdf4.Dataset(cache_path, mode="r") as dataset:
                 if "d3dplot_fingerprint" not in dataset.ncattrs():
                     fingerprints[cache_path] = None
                     continue
                 value = dataset.getncattr("d3dplot_fingerprint")
+            if not isinstance(value, str) or not value:
+                raise CacheFingerprintReadError(
+                    f"Cache fingerprint in {cache_path} must be a non-empty string."
+                )
+        except CacheFingerprintReadError as error:
+            if on_error is None:
+                raise
+            on_error(cache_path, error)
+            fingerprints[cache_path] = None
+            continue
         except (OSError, RuntimeError, TypeError, ValueError) as error:
-            raise CacheFingerprintReadError(
+            fingerprint_error = CacheFingerprintReadError(
                 f"Could not read cache fingerprint from {cache_path}: {error}"
-            ) from error
-        if not isinstance(value, str) or not value:
-            raise CacheFingerprintReadError(
-                f"Cache fingerprint in {cache_path} must be a non-empty string."
             )
+            if on_error is None:
+                raise fingerprint_error from error
+            on_error(cache_path, fingerprint_error)
+            fingerprints[cache_path] = None
+            continue
         fingerprints[cache_path] = value
     return fingerprints

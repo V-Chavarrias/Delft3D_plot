@@ -14,6 +14,7 @@ from urllib.parse import quote
 from d3dplot.config.analysis import ProcessingPolicy
 from d3dplot.execution.cache import (
     CacheDecision,
+    CacheFingerprintReadError,
     decide_cache,
     read_cache_fingerprints,
 )
@@ -53,6 +54,7 @@ class OutputCacheState:
     exists: bool
     existing_fingerprint: str | None
     policy: ProcessingPolicy
+    warning: str | None = None
 
     def __post_init__(self) -> None:
         if self.time_index < 0:
@@ -67,11 +69,18 @@ class OutputCacheState:
     @property
     def decision(self) -> CacheDecision:
         """Return the cache action for this output."""
-        return decide_cache(
+        decision = decide_cache(
             exists=self.exists,
             existing_fingerprint=self.existing_fingerprint,
             expected_fingerprint=self.expected_fingerprint,
             policy=self.policy,
+        )
+        if self.warning is None:
+            return decision
+        return CacheDecision(
+            action=decision.action,
+            reason=decision.reason,
+            warning=self.warning,
         )
 
 
@@ -96,7 +105,17 @@ def read_output_cache_states(
             "Output cache requests must be unique per time, quantity, and path."
         )
 
-    fingerprints = read_cache_fingerprints(paths)
+    requests_by_path = dict(zip(paths, requests, strict=True))
+    warnings: dict[Path, str] = {}
+
+    def handle_read_error(path: Path, error: CacheFingerprintReadError) -> None:
+        if requests_by_path[path].policy != "if_changed":
+            raise error
+        warnings[path] = (
+            f"Could not read existing cache fingerprint; it will be rebuilt: {error}"
+        )
+
+    fingerprints = read_cache_fingerprints(paths, on_error=handle_read_error)
     states: list[OutputCacheState] = []
     for item, path in zip(requests, paths, strict=True):
         exists = path.exists()
@@ -109,6 +128,7 @@ def read_output_cache_states(
                 exists=exists,
                 existing_fingerprint=fingerprints[path] if exists else None,
                 policy=item.policy,
+                warning=warnings.get(path) if exists else None,
             )
         )
     return tuple(states)

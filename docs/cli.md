@@ -159,7 +159,9 @@ d3dplot process project.yaml [--serial] [--reprocess POLICY] [--executor NAME] [
 
 Computes the configured quantities for all simulations and writes them as
 guarded caches under the output root. Existing caches are reused unless the
-reprocessing policy says otherwise. The command does not create figures.
+reprocessing policy says otherwise. With `if_changed`, an unreadable cache
+fingerprint is reported in the `.dia` log and the affected cache is rebuilt.
+The command does not create figures.
 
 | Option | Description |
 |---|---|

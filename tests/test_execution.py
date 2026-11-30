@@ -384,6 +384,65 @@ def test_fingerprinted_cache_state_drives_task_resumability(
 
 
 @pytest.mark.unit
+def test_unreadable_if_changed_cache_is_rebuilt_with_a_warning(
+    tmp_path: Path,
+) -> None:
+    matching_output = tmp_path / "matching.nc"
+    with netCDF4.Dataset(matching_output, mode="w") as dataset:
+        dataset.setncattr("d3dplot_fingerprint", "current")
+    unreadable_output = tmp_path / "unreadable.nc"
+    unreadable_output.write_bytes(b"not a NetCDF file")
+    quantity = QuantityRequest("bed_level")
+    requests = (
+        OutputCacheRequest(
+            time_index=0,
+            request=quantity,
+            output_path=matching_output,
+            expected_fingerprint="current",
+            policy="if_changed",
+        ),
+        OutputCacheRequest(
+            time_index=1,
+            request=quantity,
+            output_path=unreadable_output,
+            expected_fingerprint="current",
+            policy="if_changed",
+        ),
+    )
+
+    states = read_output_cache_states(requests)
+
+    assert states[0].decision.action == "reuse"
+    assert states[1].decision.action == "rebuild"
+    assert states[1].decision.reason == "mismatch"
+    assert states[1].decision.warning is not None
+    assert str(unreadable_output) in states[1].decision.warning
+    never_request = OutputCacheRequest(
+        time_index=0,
+        request=quantity,
+        output_path=unreadable_output,
+        expected_fingerprint="current",
+        policy="never",
+    )
+    with pytest.raises(CacheFingerprintReadError):
+        read_output_cache_states((never_request,))
+    selection = AnalysisTimeSelection(
+        analysis_key="map2d",
+        quantities=(quantity,),
+        selection=TimeSelectionResult((_entry(0), _entry(1)), (), ()),
+        output_cache=states,
+    )
+    tasks = plan_process_tasks(
+        "synthetic",
+        (selection,),
+        workers=1,
+        max_block_times=50,
+    )
+
+    assert tuple(time.entry.time_index for time in tasks[0].times) == (1,)
+
+
+@pytest.mark.unit
 def test_process_planner_schedules_only_missing_or_stale_outputs() -> None:
     bed_level = QuantityRequest("bed_level")
     water_level = QuantityRequest("water_level")
