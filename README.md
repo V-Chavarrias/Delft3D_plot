@@ -1,11 +1,40 @@
 # d3dplot
 
+[![GitHub Actions CI](https://github.com/V-Chavarrias/Delft3D_plot/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/V-Chavarrias/Delft3D_plot/actions/workflows/ci.yml)
+[![PyPI version](https://img.shields.io/pypi/v/d3dplot)](https://pypi.org/project/d3dplot/)
+[![Python versions](https://img.shields.io/pypi/pyversions/d3dplot)](https://pypi.org/project/d3dplot/)
+[![codecov](https://codecov.io/gh/V-Chavarrias/Delft3D_plot/branch/main/graph/badge.svg)](https://codecov.io/gh/V-Chavarrias/Delft3D_plot)
+
 `d3dplot` is a command-line tool that turns D-Flow FM and SMT simulation results
-into figures and tables. You describe what you want in a YAML file, and d3dplot
+into figures and tables. You describe what you want in a YAML file, and `d3dplot`
 reads the model output, processes it once, and writes the figures next to your
 simulation.
 
 It is the Python successor of the Matlab tool `D3D_plot`.
+
+## Why d3dplot?
+
+Several tools serve different stages of working with Delft3D results:
+
+- **QuickPlot** is great for quickly inspecting results interactively. It is
+  less suited to processing and comparing many simulations, times and
+  variables, and does not provide specialised river-km averaging.
+- **dfm_tools** is the Python foundation for reading and working with
+  D-Flow FM output. `d3dplot` builds on its model-output capabilities and adds
+  a configurable processing and plotting workflow: derived quantities,
+  comparisons, river-km statistics, cached results and consistent figures.
+- **OET Matlab tools** include the original `D3D_plot` for postprocessing and
+  plotting. `d3dplot` is its Python successor, bringing those workflows into a
+  modern, maintainable package without requiring Matlab. It does not yet
+  replace every OET tool or every Matlab `D3D_plot` feature.
+- **Delft3D File Manager** visualises model results in the QGIS environment,
+  making it useful for exploring results alongside geographic data. It is less
+  suited to large, repeated processing and comparison workflows.
+
+Use `d3dplot` when you need reproducible, batch processing: describe analyses
+once in YAML, compare simulations or times, and reuse processed data to
+produce consistent figures and tables. It complements interactive inspection
+and GIS tools rather than replacing them.
 
 ## Install
 

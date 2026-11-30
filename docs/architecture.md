@@ -1,6 +1,6 @@
 # Delft3D_plot (Python): Architecture and Implementation Plan
 
-**Current status (2026-11-30, v7.74):** the direct HYDROLIB-core dependency is removed from d3dplot (D121, §15.1b; WP R.0–R.12 done, as recorded in Appendix B). The removal is merged into `main` (`c91d8f0`). The distribution is renamed to `d3dplot` (D44, v7.48) because PyPI rejected `delft3d-plot`; `v0.2.0` is released on PyPI. The model-input readers are native; the MDU keyword table is generated from the Deltares specification (D123). The v1 implementation is complete locally for WP 0.1 (HYDROLIB-core, PR [#1278](https://github.com/Deltares/HYDROLIB-core/pull/1278), open, optional upstream work), WP 1.x–4.x, WP 5.2–5.5 and WP 6.1 (map1d). The first public release is complete; remaining post-release acceptance and implementation work is listed below. Delft3D 4 trim runs are supported for discovery, inspection, map reading and map2d processing (D120, §7.5a); trih/HIS output is read by the HIS analysis (D132; phases A to C implemented locally), and map1d is not. Still open: WP 5.1 acceptance on r209 and Rijn (§13.4, §13.4a), plugin runtime handlers, and SLURM submission. PRF phase 1 (the `LineSampling` core, D114) and phase 2 (`.pli` reading and the persisted crossing-index cache, D116) are implemented locally (§15.7, WP 7.1 and 7.2); the PRF topology is read from the inspection grid file (D117). The `profile` analysis and section quantities are implemented locally (D118–D119). Its process core and its stage are implemented locally: profile, space-time and section figures, the CLI `plot` dispatch (the process stage writes caches only and the plot stage renders figures), and tests on the synthetic case. Profile and section figures can be written as movies, one `movie.mp4` per figure folder (D133). Open: figure reuse under `if_changed` (fingerprint, §1241; the stage currently reuses only under `never`), a section run on `fm_3d`, and the crossing-cache benchmark. **Post-release follow-up (previously deferred by user decision):** run the r209 and Rijn acceptance cases (§13.4, §13.4a) read-only with local output, and work the review items in §3.1 not marked *Resolved*. The `tools/process_project.py` wrapper is retired: `d3dplot run <config.yml>` and `d3dplot process <config.yml>` take the YAML configuration directly. The `d3dplot prepare` command is removed (D125); `d3dplot inspect` does the same work. The P-drive read-only rule covers development only; the tool's default output may sit on `p:\` (D124). The detailed status log that preceded v7.28 is in the git history of this file.
+**Current status (2026-11-30, v7.75):** the direct HYDROLIB-core dependency is removed from d3dplot (D121, §15.1b; WP R.0–R.12 done, as recorded in Appendix B). The removal is merged into `main` (`c91d8f0`). The distribution is renamed to `d3dplot` (D44, v7.48) because PyPI rejected `delft3d-plot`; `v0.2.0` is released on PyPI. The model-input readers are native; the MDU keyword table is generated from the Deltares specification (D123). The v1 implementation is complete locally for WP 0.1 (HYDROLIB-core, PR [#1278](https://github.com/Deltares/HYDROLIB-core/pull/1278), open, optional upstream work), WP 1.x–4.x, WP 5.2–5.5 and WP 6.1 (map1d). The first public release is complete; remaining post-release acceptance and implementation work is listed below. Delft3D 4 trim runs are supported for discovery, inspection, map reading and map2d processing (D120, §7.5a); trih/HIS output is read by the HIS analysis (D132; phases A to C implemented locally), and map1d is not. Still open: WP 5.1 acceptance on r209 and Rijn (§13.4, §13.4a), plugin runtime handlers, and SLURM submission. PRF phase 1 (the `LineSampling` core, D114) and phase 2 (`.pli` reading and the persisted crossing-index cache, D116) are implemented locally (§15.7, WP 7.1 and 7.2); the PRF topology is read from the inspection grid file (D117). The `profile` analysis and section quantities are implemented locally (D118–D119). Its process core and its stage are implemented locally: profile, space-time and section figures, the CLI `plot` dispatch (the process stage writes caches only and the plot stage renders figures), and tests on the synthetic case. Profile and section figures can be written as movies, one `movie.mp4` per figure folder (D133). Open: figure reuse under `if_changed` (fingerprint, §1241; the stage currently reuses only under `never`), a section run on `fm_3d`, and the crossing-cache benchmark. **Post-release follow-up (previously deferred by user decision):** run the r209 and Rijn acceptance cases (§13.4, §13.4a) read-only with local output, and work the review items in §3.1 not marked *Resolved*. The `tools/process_project.py` wrapper is retired: `d3dplot run <config.yml>` and `d3dplot process <config.yml>` take the YAML configuration directly. The `d3dplot prepare` command is removed (D125); `d3dplot inspect` does the same work. The P-drive read-only rule covers development only; the tool's default output may sit on `p:\` (D124). The detailed status log that preceded v7.28 is in the git history of this file.
 
 The decision log (§2) is the source for behaviour, and the review (§3.1) is the source for open issues. This document is self-contained: a new session should be able to continue from §0 alone.
 
@@ -36,7 +36,7 @@ Document map:
 | Item | Location | State |
 |------|----------|-------|
 | Repository | GitHub [V-Chavarrias/Delft3D_plot](https://github.com/V-Chavarrias/Delft3D_plot), local `c:\checkouts\Delft3D_plot` | `main` includes the pushed `feat/acceptance-r209` merge (`4b88447`); WP 5.1 acceptance remains incomplete (§13.4); WP 5.5 release is done: `d3dplot` `v0.2.0` is on PyPI (v7.49) |
-| Plan (this file) | `docs/architecture.md` | v7.74 (HIS phases A–C; PRF comparisons, section quantities, profile process/plot stages, and CLI dispatch implemented; remaining open work: `if_changed` figure reuse, an `fm_3d` section test, and the crossing-cache benchmark; audit and coverage status in §13.7) |
+| Plan (this file) | `docs/architecture.md` | v7.75 (HIS phases A–C; PRF comparisons, section quantities, profile process/plot stages, and CLI dispatch implemented; remaining open work: `if_changed` figure reuse, an `fm_3d` section test, and the crossing-cache benchmark; Codecov CI upload and coverage status in §13.7) |
 | Licence | `LICENSE` | GPL-3.0 |
 | Synthetic SMT and plain FM test case generator | `tools/synthetic_smt/` | Implemented and verified locally (§13.3) |
 | Land-boundary converter (`.mat` cache → `.ldb`) | `tools/mat_to_ldb.py` | Implemented. Used to recreate the Maas land boundary (D45) |
@@ -57,7 +57,7 @@ Document map:
 | Variables | `src/d3dplot/variables/` | WP 1.10/WP 2.2a complete locally; WP 2.2b sampling and vertical-request groundwork is implemented; 19 raw and 23 derived v1 specs, dependency resolution, per-time caching, formula callbacks, grid operators, aliases, NetCDF candidates, suggestions, and generated documentation. PRF phase 1: `LineSampling` core with per-fingerprint plan caching (`line_sampling.py`, D114) is implemented locally; the `.pli` reader and the persisted crossing-index cache (D116) are implemented locally; the topology reader from `grid.nc` (D117) is implemented locally; section quantities and the `profile` analysis are implemented locally (D118–D119); remaining profile work is `if_changed` figure reuse, an `fm_3d` section test, and the crossing-cache benchmark |
 | CLI | `src/d3dplot/cli.py` | WP 1.11/WP 2.4 implementation: `info`, `variables`, `schema`, `validate`, `inspect`, `status`, `clean`, `process`, `run`, no-overwrite `init`, and guarded non-submitting `slurm write`; native multi-simulation processing, reprocess policies, executor/shard overrides, and config-only analysis plugins are implemented |
 | Synthetic-case pytest fixture | `tests/conftest.py` | Session-scoped fixture generates and verifies in pytest's temporary folder (WP 1.2) |
-| CI and documentation site | `.github/workflows/ci.yml`, `mkdocs.yml` | On 2026-11-30, 606 CI-eligible tests passed locally (10 `requireslocaldata` tests deselected); Ruff check/format, strict mypy, and strict MkDocs pass. Branch coverage is 76% after the focused map1d and label regressions (§13.7). CI currently does not collect or enforce coverage; remote CI not run |
+| CI and documentation site | `.github/workflows/ci.yml`, `mkdocs.yml` | On 2026-11-30, 606 CI-eligible tests passed locally (10 `requireslocaldata` tests deselected); Ruff check/format, strict mypy, and strict MkDocs pass. Branch coverage is 76% after the focused map1d and label regressions (§13.7). CI collects and uploads coverage on Ubuntu/Python 3.12; the Codecov project and `CODECOV_TOKEN` Actions secret must be configured before the first upload |
 | Matlab reference results of the synthetic case | `data_local/synthetic_smt_01/`, `data_local/synthetic_smt_02/` | Original v0.1.0 references preserved. Current v0.3.0 case has five bed-level and specific-discharge maps per simulation and 15 SMB files per simulation; numerical references are complete. Matlab's later SMB figure stage exits in `fig_1D_01` on a measurement-overlay size mismatch; numeric comparisons pass. |
 | Agent guidance for development | `AGENTS.md`, `.github/instructions/plotting.instructions.md`, `.github/skills/{add-analysis-or-option,upstream-contribution}` | Done (§13.6) |
 | User-facing workflow skills | `src/d3dplot/skills/` | Three packaged resources for creating input, replaying a figure, and troubleshooting; copy a skill folder into a workspace skill directory for VS Code discovery |
@@ -2210,7 +2210,7 @@ The local-only comparison test processes the generated synthetic case into a pyt
 GitHub Actions on push and pull request:
 * lint (ruff), types (mypy);
 * tests on `{ubuntu-latest, windows-latest} × {3.11, 3.12, 3.13}`. The synthetic case is generated once per job and cached between steps;
-* coverage is not collected or uploaded by this workflow; see §13.7;
+* the Ubuntu/Python 3.12 test-matrix entry collects branch coverage and uploads `coverage.xml` to Codecov; other matrix entries run pytest without coverage instrumentation (§13.7);
 * docs build;
 * on tags: build wheel and sdist.
 
@@ -2236,9 +2236,13 @@ Maintenance: when a decision in §2 changes a rule, update `AGENTS.md` or the in
 ### 13.7 Coverage and repository audit (2026-11-30)
 
 The `dev` extra already installs `pytest-cov`; no dependency installation was
-needed. Branch coverage is enabled in `pyproject.toml`, but CI runs plain
-`pytest`: it neither collects coverage nor uploads it. The 85% figure in §13.1
-is a target, not an enforced gate.
+needed. Branch coverage is enabled in `pyproject.toml`. CI collects coverage
+only in its Ubuntu/Python 3.12 test-matrix entry, writes `coverage.xml`, and
+uploads it using `codecov/codecov-action@v5` with the `CODECOV_TOKEN` Actions
+secret. The Codecov project and secret must be configured before the first
+protected-branch upload; the README badge then reflects Codecov's latest report.
+Other matrix entries run pytest without coverage instrumentation to limit the
+runtime cost. The 85% figure in §13.1 is a target, not an enforced gate.
 
 On Windows with Python 3.12.7, the CI-eligible baseline completed with **606
 passed, 10 deselected** (`requireslocaldata`), and 18 warnings in 34m49s. Two
@@ -2268,9 +2272,8 @@ their already-packaged translation keys; the mappings and focused regression
 tests now cover it. Remaining scheduled implementation/acceptance work is the
 `profile` `if_changed` figure reuse, a section run on `fm_3d`, the crossing-cache
 benchmark, read-only r209/Rijn acceptance, plugin runtime handlers, and SLURM
-submission. Add a coverage-reporting CI job and enforce the 85% target only
-after the missing supported paths are covered and the long test runtime is
-accounted for.
+submission. Keep the 85% target unenforced until the missing supported paths
+are covered and the long test runtime is accounted for.
 
 ---
 
@@ -2820,6 +2823,7 @@ The complete model-quantity catalog (all v1 raw and derived registry entries, al
 
 | Version | Content |
 |---------|---------|
+| v7.75 | Configure Codecov coverage uploads on the Ubuntu/Python 3.12 CI matrix entry; replace the static README coverage snapshot with Codecov's live main-branch badge; document the required Codecov project and `CODECOV_TOKEN` setup |
 | v7.74 | Repository audit (2026-11-30): synchronize release, native-reader, profile, acceptance, and WP 2.4 status; measure branch coverage at 76% against the 85% target; correct canonical `bed_level` and `layer_fraction` label mappings; add map1d stage and label regression tests |
 | v7.30 | Start PRF (phase 1): `LineSampling` core with plan caching per fingerprint (D114), phased scope for section quantities and vertical sections (D115) |
 | v7.31 | PRF phase 2: `.pli` reading and the persisted crossing-index cache (D116); `QuantityEngine.register_sampling_plan` |
