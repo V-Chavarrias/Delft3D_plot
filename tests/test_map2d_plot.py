@@ -428,12 +428,22 @@ def test_default_colormap_depends_on_comparison(
 def test_plot_map2d_is_pixel_identical_when_fresh(
     tmp_path: Path,
     render: str,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     project, analysis, source = _project_and_source(
         tmp_path,
         values=((1.0, 2.0), (3.0, 4.0)),
         render=render,
     )
+    created_views = 0
+    create_view = map2d_plot.MapView.create
+
+    def create_fresh_view(*args: Any, **kwargs: Any) -> Any:
+        nonlocal created_views
+        created_views += 1
+        return create_view(*args, **kwargs)
+
+    monkeypatch.setattr(map2d_plot.MapView, "create", create_fresh_view)
     first = plot_map2d_group(
         project,
         analysis,
@@ -442,6 +452,7 @@ def test_plot_map2d_is_pixel_identical_when_fresh(
         "value",
         fresh_figures=True,
     )
+    assert created_views == len(first.output_paths)
     first_pixels = {path: _pixels(path) for path in first.output_paths}
     second = plot_map2d_group(
         project,
@@ -451,6 +462,7 @@ def test_plot_map2d_is_pixel_identical_when_fresh(
         "value",
         fresh_figures=True,
     )
+    assert created_views == len(first.output_paths) + len(second.output_paths)
     assert second.output_paths == first.output_paths
     for path in second.output_paths:
         with Image.open(path) as image:

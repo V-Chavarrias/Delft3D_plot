@@ -684,6 +684,7 @@ def plot_map2d_group(
                     if (
                         view is None
                         or view.window.fingerprint != window.fingerprint
+                        or fresh_figures
                         or (hooks and figure_config.hooks_mode == "rebuild")
                     ):
                         if view is not None:
