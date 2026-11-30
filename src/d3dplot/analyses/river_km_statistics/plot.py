@@ -2428,7 +2428,7 @@ def _comparison_values(
                 (
                     frame,
                     np.asarray(current[index] - base_current, dtype=np.float64),
-                    (frame.fingerprint,),
+                    (frame.fingerprint, frames[0].fingerprint),
                 )
             )
         return tuple(result)
@@ -2463,7 +2463,7 @@ def _comparison_values(
                     "centres and component dimensions.",
                 )
 
-            comparison_fingerprints = (
+            comparison_fingerprints: tuple[str, ...] = (
                 current_frame.fingerprint,
                 reference_frame.fingerprint,
             )
@@ -2477,6 +2477,11 @@ def _comparison_values(
                 if baseline_current is None or baseline_reference is None:
                     raise AssertionError("Simulation-time baseline was not resolved.")
                 values = values - (baseline_current - baseline_reference)
+                base_current_index, base_reference_index = reference_pairs[0]
+                comparison_fingerprints += (
+                    frames[base_current_index].fingerprint,
+                    reference_frames[base_reference_index].fingerprint,
+                )
             elif comparison == "difference_simulation_relative":
                 values = difference_simulation_relative(
                     current_values,
@@ -2988,9 +2993,17 @@ def _add_time_series_measurement_overlays(
     river_km: float,
     scale: float,
     report: DiagnosticSink,
+    *,
+    comparison: Comparison,
+    baseline_time: datetime | None,
 ) -> tuple[Mapping[str, object], ...]:
-    if not overlays:
+    if not overlays or comparison in _DIFFERENCE_COMPARISONS:
         return ()
+    if comparison == "difference_time" and baseline_time is None:
+        raise RiverKmStatisticsPlotError(
+            "V-MEA-007",
+            "A difference_time measurement overlay has no baseline time.",
+        )
     original_xlim = axes.get_xlim()
     original_ylim = axes.get_ylim()
     entries: list[Mapping[str, object]] = []
@@ -3016,11 +3029,44 @@ def _add_time_series_measurement_overlays(
                 f"{river_km:g} km; nearest is {nearest:g} km."
             )
             continue
+        values = np.asarray(match.values, dtype=np.float64)
+        if comparison == "difference_time":
+            assert baseline_time is not None
+            try:
+                baseline = match_profile_measurement(
+                    overlay.measurement,
+                    statistic,
+                    baseline_time,
+                    analysis.measurements_time_tolerance,
+                )
+            except ProfileMeasurementError as error:
+                raise RiverKmStatisticsPlotError(error.code, str(error)) from error
+            if baseline is None:
+                report(
+                    f"V-MEA-004: no baseline measurement for {overlay.label!r} "
+                    f"is within {analysis.measurements_time_tolerance} of "
+                    f"{baseline_time.isoformat()}."
+                )
+                continue
+            index = int(np.argmin(np.abs(baseline.river_km - match.river_km)))
+            baseline_value = float(baseline.values[index])
+            if not np.isfinite(baseline_value):
+                report(
+                    f"V-MEA-004: baseline measurement for {overlay.label!r} at "
+                    f"{match.river_km:g} km and {baseline.time.isoformat()} "
+                    "is not finite."
+                )
+                continue
+            values = values - baseline_value
+            report(
+                f"Selected time-series measurement baseline for {overlay.label!r}: "
+                f"{baseline.time.isoformat()} at {match.river_km:g} km."
+            )
         times = np.asarray(
             [mdates.date2num(time) for time in match.times],
             dtype=np.float64,
         )
-        plotted_values = np.asarray(match.values, dtype=np.float64) * scale
+        plotted_values = values * scale
         axes.plot(
             times,
             plotted_values,
@@ -3036,7 +3082,7 @@ def _add_time_series_measurement_overlays(
                 "label": overlay.label,
                 "river_km": match.river_km,
                 "times": match.times,
-                "values": match.values,
+                "values": values,
             }
         )
     if entries:
@@ -3805,6 +3851,8 @@ def _plot_time_series(
             chosen_km,
             figure_config.display_scale,
             report,
+            comparison=comparison,
+            baseline_time=frames[0].time if comparison == "difference_time" else None,
         )
         context = _line_context(
             project,
@@ -4115,7 +4163,11 @@ def _line_fingerprint(
         kind="figure",
         schema_version=CACHE_SCHEMA_VERSION,
         tool_version=__version__,
-        algorithm_version="river-km-plot-2",
+        algorithm_version=(
+            "river-km-plot-3"
+            if view_name == "time_series" and comparison == "difference_time"
+            else "river-km-plot-2"
+        ),
         parameters=parameters,
         inputs=(
             _configuration_fingerprint(project, analysis),

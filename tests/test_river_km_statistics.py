@@ -368,8 +368,45 @@ def test_simulation_time_comparison_matches_with_tolerance_and_uses_matched_base
     )
     assert result_frame == expected_frames[expected_frame_index]
     np.testing.assert_array_equal(result_values, [1.0])
-    assert len(fingerprints) == 2
+    assert fingerprints == (
+        current_frames[2].fingerprint,
+        reference_frames[1].fingerprint,
+        current_frames[1].fingerprint,
+        reference_frames[0].fingerprint,
+    )
     assert any("2021-01-01T00:00:00+00:00" in message for message in messages)
+
+
+@pytest.mark.unit
+def test_time_difference_fingerprint_includes_the_initial_model_frame() -> None:
+    start = datetime(2021, 1, 1, tzinfo=UTC)
+    frames = (
+        _mean_frame(0, start, 10.0),
+        _mean_frame(1, start + timedelta(days=1), 12.0),
+    )
+    analysis = _statistics_test_config()
+    project = ProjectConfig.model_validate(
+        {
+            "simulations": [{"path": "current", "label": "current"}],
+            "analyses": [analysis.model_dump(mode="python")],
+        }
+    )
+
+    compared = _comparison_values(
+        project.simulations[0],
+        project,
+        analysis,
+        frames,
+        tuple(statistic_values(frame, "mean", analysis) for frame in frames),
+        None,
+        "mean",
+        "difference_time",
+        report=lambda message: None,
+    )
+
+    assert len(compared) == 1
+    np.testing.assert_array_equal(compared[0][1], [2.0])
+    assert compared[0][2] == (frames[1].fingerprint, frames[0].fingerprint)
 
 
 @pytest.mark.unit

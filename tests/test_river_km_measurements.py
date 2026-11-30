@@ -7,6 +7,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+import matplotlib.pyplot as plt
 import numpy as np
 import pytest
 import scipy.io
@@ -14,8 +15,10 @@ from matplotlib.figure import Figure
 from typer.testing import CliRunner
 
 from d3dplot import __version__
+from d3dplot.analyses.river_km_statistics import plot as river_plot
 from d3dplot.analyses.river_km_statistics.config import RiverKmStatisticsConfig
 from d3dplot.analyses.river_km_statistics.measurements import (
+    ProfileMeasurement,
     ProfileMeasurementError,
     convert_mat_profile_measurements,
     load_profile_measurements,
@@ -24,9 +27,11 @@ from d3dplot.analyses.river_km_statistics.measurements import (
 )
 from d3dplot.analyses.river_km_statistics.plot import (
     _add_profile_measurement_overlays,
+    _add_time_series_measurement_overlays,
     _ProfileMeasurementOverlay,
 )
 from d3dplot.cli import app
+from d3dplot.config.project import ProjectConfig
 from d3dplot.store import (
     OutputLayout,
     OutputWriteError,
@@ -307,6 +312,168 @@ def test_difference_time_overlay_subtracts_the_baseline_measurement(
         [1.0, 1.0, 1.0],
     )
     np.testing.assert_array_equal(axes.lines[0].get_ydata(), [1.0, 1.0, 1.0])
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("comparison", ["value", "difference_time"])
+def test_time_series_measurements_use_the_model_baseline_for_time_differences(
+    tmp_path: Path, comparison: str
+) -> None:
+    source = tmp_path / "measurements.mat"
+    _write_mat(source)
+    layout, guard = _root(tmp_path)
+    (measurement,) = load_profile_measurements(
+        source, ["bed_level"], time_zone="+00:00", layout=layout, guard=guard
+    ).values()
+    analysis = RiverKmStatisticsConfig.model_validate(
+        {
+            "variables": ["bed_level"],
+            "regions": [{"name": "region", "polygon": str(tmp_path / "region.shp")}],
+            "river_km": {"file": str(tmp_path / "rkm.csv"), "sets": {"test": [3.0]}},
+        }
+    )
+    axes = Figure().subplots()
+    entries = _add_time_series_measurement_overlays(
+        axes,
+        (_ProfileMeasurementOverlay("Measurements", measurement),),
+        analysis,
+        "mean",
+        3.0,
+        2.0,
+        lambda message: None,
+        comparison=comparison,
+        baseline_time=datetime(2024, 1, 1, 12, tzinfo=UTC),
+    )
+
+    expected = [31.0, 32.0, 33.0] if comparison == "value" else [0.0, 1.0, 2.0]
+    np.testing.assert_array_equal(entries[0]["values"], expected)
+    np.testing.assert_array_equal(axes.lines[0].get_ydata(), np.array(expected) * 2)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("missing", ["time", "value"])
+def test_time_series_difference_skips_missing_baseline(
+    tmp_path: Path, missing: str
+) -> None:
+    times = (datetime(2024, 1, 1, tzinfo=UTC), datetime(2024, 1, 2, tzinfo=UTC))
+    measurement = ProfileMeasurement(
+        "bed_level",
+        tmp_path / "measurement.nc",
+        "fingerprint",
+        times,
+        np.array([3.0]),
+        {"mean": np.array([[np.nan if missing == "value" else 31.0], [32.0]])},
+        "m",
+        None,
+        (),
+    )
+    analysis = RiverKmStatisticsConfig.model_validate(
+        {
+            "variables": ["bed_level"],
+            "regions": [{"name": "region", "polygon": str(tmp_path / "region.shp")}],
+            "river_km": {"file": str(tmp_path / "rkm.csv"), "sets": {"test": [3.0]}},
+            "measurements_time_tolerance": "1 day",
+        }
+    )
+    baseline = datetime(2023, 1, 1, tzinfo=UTC) if missing == "time" else times[0]
+    messages: list[str] = []
+    axes = Figure().subplots()
+    entries = _add_time_series_measurement_overlays(
+        axes,
+        (_ProfileMeasurementOverlay("Measurements", measurement),),
+        analysis,
+        "mean",
+        3.0,
+        1.0,
+        messages.append,
+        comparison="difference_time",
+        baseline_time=baseline,
+    )
+
+    assert entries == ()
+    assert not axes.lines
+    assert any("V-MEA-004" in message and "baseline" in message for message in messages)
+
+
+@pytest.mark.unit
+def test_time_series_plot_uses_first_model_time_for_measurement_baseline(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source = tmp_path / "measurements.mat"
+    _write_mat(source)
+    layout, guard = _root(tmp_path)
+    (measurement,) = load_profile_measurements(
+        source, ["bed_level"], time_zone="+00:00", layout=layout, guard=guard
+    ).values()
+    project = ProjectConfig.model_validate(
+        {
+            "simulations": [{"path": str(tmp_path), "label": "test"}],
+            "output": {"root": str(layout.root)},
+            "analyses": [
+                {
+                    "analysis": "river_km_statistics",
+                    "variables": ["bed_level"],
+                    "regions": [{"name": "region", "polygon": "region.shp"}],
+                    "river_km": {"file": "rkm.csv", "sets": {"test": [3.0]}},
+                    "views": ["time_series"],
+                    "time_series_locations_km": [3.0],
+                }
+            ],
+        }
+    )
+    analysis = project.analyses[0]
+    assert isinstance(analysis, RiverKmStatisticsConfig)
+    frames = tuple(
+        river_plot.StatisticCacheFrame(
+            time=time,
+            morph_time=None,
+            path=tmp_path / f"frame-{index}.nc",
+            fingerprint=f"frame-{index}",
+            grid_path=tmp_path / "grid.nc",
+            km_centres=np.array([3.0]),
+            km_edge_start=np.array([2.5]),
+            km_edge_end=np.array([3.5]),
+            statistics=("mean",),
+            component_names=(),
+            values=np.array([[float(index)]]),
+            segment_width_m=None,
+        )
+        for index, time in enumerate(measurement.times)
+    )
+    contexts: list[Any] = []
+
+    def capture(figure: Any, context: Any, *args: Any, **kwargs: Any) -> None:
+        contexts.append(context)
+        plt.close(figure)
+
+    monkeypatch.setattr(river_plot, "_figure_zone", lambda *args: UTC)
+    monkeypatch.setattr(river_plot, "_finalize_output", capture)
+    river_plot._plot_time_series(
+        project,
+        analysis,
+        project.simulations[0],
+        layout,
+        guard,
+        "region",
+        "test",
+        "bed_level",
+        "mean",
+        "difference_time",
+        frames,
+        frames[1:],
+        (np.array([1.0]), np.array([2.0])),
+        (("frame-1",), ("frame-2",)),
+        0,
+        None,
+        False,
+        lambda message: None,
+        measurement_overlays=(_ProfileMeasurementOverlay("Measurements", measurement),),
+    )
+
+    assert len(contexts) == 1
+    np.testing.assert_array_equal(
+        contexts[0].data["measurements"][0]["values"], [0.0, 1.0, 2.0]
+    )
 
 
 @pytest.mark.unit

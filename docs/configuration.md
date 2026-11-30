@@ -316,6 +316,12 @@ accepting invalid segment geometry or overlapping segments; overlapping faces
 are still assigned deterministically to the lower segment index and remain
 available to diagnostics.
 
+For river-km `time_series` plots, measurement overlays use the closest
+measurement location within `measurements_km_tolerance`. For `difference_time`,
+the entire measurement series is offset by the measurement nearest the first
+model time, within `measurements_time_tolerance`. If that baseline is missing
+or non-finite, the overlay is skipped and `V-MEA-004` is logged.
+
 Use `fraction_grouping` to sum per-fraction SMB statistics into grain-size
 classes. It applies only to the named variables, and those names must also
 appear in the analysis's `variables` list. Statistics are calculated per
