@@ -32,12 +32,15 @@ from d3dplot.analyses.map1d.process import (
     map1d_cache_fingerprint,
     map1d_cache_path,
     map1d_input_fingerprint,
+    map1d_section_cache_path,
     read_map1d_cache,
     read_map1d_geometry_cache,
     read_map1d_quantity_series,
     read_map1d_river_km_coordinates,
+    read_map1d_section_cache,
     read_map1d_section_series,
     write_map1d_cache,
+    write_map1d_section_cache,
 )
 from d3dplot.analyses.map1d.stage import (
     _axis_limit_pairs,
@@ -703,6 +706,61 @@ def test_map1d_section_series_stacks_bed_layers_from_bed_level(tmp_path: Path) -
 
 
 @pytest.mark.unit
+def test_map1d_section_cache_round_trip_is_guarded(tmp_path: Path) -> None:
+    path = tmp_path / "map1d_map.nc"
+    _write_map1d_map(path)
+    chain = Map1DGrid.from_map(path).chain("a", ["A"])
+    layout = OutputLayout(tmp_path / "output")
+    guard = initialize_output_root(layout, tool_version="test", forbidden_roots=())
+    time = datetime(2021, 1, 1, tzinfo=UTC)
+    cache_path = map1d_section_cache_path(
+        layout,
+        variable="layer_thickness",
+        chain_name=chain.name,
+        time=time,
+    )
+    values = np.ones((3, 3))
+    interfaces = np.tile([3.0, 2.0, 1.0, 0.0], (3, 1))
+    write_kwargs = {
+        "chain": chain,
+        "variable": "layer_thickness",
+        "time": time,
+    }
+    with pytest.raises(Map1DProcessError):
+        write_map1d_section_cache(
+            cache_path,
+            guard,
+            values=np.ones((2, 3)),
+            interfaces=interfaces,
+            fingerprint="fingerprint",
+            **write_kwargs,
+        )
+    write_map1d_section_cache(
+        cache_path,
+        guard,
+        values=values,
+        interfaces=interfaces,
+        fingerprint="fingerprint",
+        **write_kwargs,
+    )
+
+    loaded_values, loaded_interfaces = read_map1d_section_cache(
+        cache_path,
+        expected_fingerprint="fingerprint",
+        expected_points=3,
+    )
+
+    np.testing.assert_allclose(loaded_values, values)
+    np.testing.assert_allclose(loaded_interfaces, interfaces)
+    with pytest.raises(Map1DProcessError):
+        read_map1d_section_cache(
+            cache_path,
+            expected_fingerprint="other",
+            expected_points=3,
+        )
+
+
+@pytest.mark.unit
 def test_map1d_section_view_uses_compact_distance_ticks(tmp_path: Path) -> None:
     path = tmp_path / "map1d_map.nc"
     _write_map1d_map(path)
@@ -796,3 +854,36 @@ def test_map1d_section_view_draws_bed_layers_and_skips_flat_views(
     assert any(
         message.startswith("map1d skipped run/a/h:") for message in plotted.messages
     )
+
+
+@pytest.mark.integration
+def test_map1d_section_process_writes_caches_and_plot_stage_reuses_them(
+    tmp_path: Path,
+) -> None:
+    simulation_path = tmp_path / "simulation"
+    simulation_path.mkdir()
+    map_path = simulation_path / "flow1d_map.nc"
+    _write_map1d_map(map_path)
+    _add_bed_layers(map_path)
+    analysis = Map1DConfig(
+        variables=["layer_thickness"],
+        branches=[["A"]],
+        branch_names=["a"],
+        views=["section"],
+    )
+    project = ProjectConfig(
+        simulations=[SimulationConfig(path=simulation_path, label="run")],
+        analyses=[analysis],
+        output=OutputConfig(root=tmp_path / "generated"),
+    )
+
+    processed = process_map1d_stage(project)
+
+    assert processed.output_paths == ()
+    assert len(processed.cache_paths) == 2
+    assert all(path.is_file() for path in processed.cache_paths)
+
+    plotted = plot_map1d_stage(project)
+
+    assert len(plotted.output_paths) == 2
+    assert plotted.reused_cache_paths == processed.cache_paths

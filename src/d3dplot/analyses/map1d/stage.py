@@ -31,11 +31,14 @@ from d3dplot.analyses.map1d.process import (
     map1d_cache_fingerprint,
     map1d_cache_path,
     map1d_input_fingerprint,
+    map1d_section_cache_path,
     read_map1d_cache,
     read_map1d_quantity_series,
     read_map1d_river_km_coordinates,
+    read_map1d_section_cache,
     read_map1d_section_series,
     write_map1d_cache,
+    write_map1d_section_cache,
 )
 from d3dplot.analyses.profile.limits import limit_rows, paired_limits
 from d3dplot.analyses.river_km_statistics.measurements import (
@@ -279,39 +282,61 @@ def _plot_analysis(
                 )
                 x_label = "River km"
             if _is_layered_variable(variable):
-                if render_figures and "section" in analysis.views:
-                    _render_section_chain(
-                        project=project,
-                        analysis=analysis,
-                        simulation=simulation,
-                        map_path=map_path,
-                        variable=variable,
-                        chain=chain,
-                        chain_name=chain_name,
-                        chain_title=chain_title,
-                        indices=indices,
-                        selected_times=selected_times,
-                        x_values=x_values,
-                        x_label=x_label,
-                        context=quantity_context,
-                        layout=layout,
-                        guard=guard,
-                        fingerprint=fingerprint,
-                        hooks=hooks,
-                        messages=messages,
-                        outputs=outputs,
-                        reused=reused,
+                if "section" in analysis.views:
+                    values, interfaces, section_paths, from_cache = (
+                        _read_or_process_section_series(
+                            map_path,
+                            layout,
+                            guard,
+                            variable,
+                            chain,
+                            indices,
+                            selected_times,
+                            input_fingerprint,
+                            project.effective_reprocess(analysis),
+                            quantity_context,
+                        )
                     )
+                    cache_label = "Reused" if from_cache else "Built"
+                    messages.append(
+                        f"{cache_label} map1d section cache: {variable}/{chain.name}."
+                    )
+                    (reused_cache_paths if from_cache else cache_paths).extend(
+                        section_paths
+                    )
+                    if render_figures:
+                        _render_section_chain(
+                            project=project,
+                            analysis=analysis,
+                            simulation=simulation,
+                            map_path=map_path,
+                            variable=variable,
+                            chain=chain,
+                            chain_name=chain_name,
+                            chain_title=chain_title,
+                            values=values,
+                            interfaces=interfaces,
+                            selected_times=selected_times,
+                            x_values=x_values,
+                            x_label=x_label,
+                            layout=layout,
+                            guard=guard,
+                            fingerprint=fingerprint,
+                            hooks=hooks,
+                            messages=messages,
+                            outputs=outputs,
+                            reused=reused,
+                        )
                 else:
                     messages.append(
                         f"map1d skipped {simulation.label}/{chain_name}/{variable}: "
                         "layered variables are rendered only in the section view."
                     )
-                if diagnostic is not None:
-                    diagnostic(messages[-1])
+                    if diagnostic is not None:
+                        diagnostic(messages[-1])
                 continue
             flat_views = tuple(view for view in analysis.views if view != "section")
-            if render_figures and not flat_views:
+            if not flat_views:
                 messages.append(
                     f"map1d skipped {simulation.label}/{chain_name}/{variable}: "
                     "the section view needs a layered variable."
@@ -736,11 +761,11 @@ def _render_section_chain(
     chain: Map1DChain,
     chain_name: str,
     chain_title: str,
-    indices: tuple[int, ...],
+    values: np.ndarray,
+    interfaces: np.ndarray,
     selected_times: tuple[datetime, ...],
     x_values: np.ndarray | None,
     x_label: str,
-    context: QuantityContext,
     layout: OutputLayout,
     guard: OutputWriteGuard,
     fingerprint: str,
@@ -755,13 +780,6 @@ def _render_section_chain(
             "map1d section views do not apply x_limits; the horizontal axis is "
             "automatic."
         )
-    values, interfaces = read_map1d_section_series(
-        map_path,
-        variable,
-        chain,
-        indices,
-        context=context,
-    )
     own_offset = _display_offset(map_path, simulation.label, messages)
     zone = figure_timezone(
         own_offset=own_offset,
@@ -936,15 +954,7 @@ def _read_or_process_series(
         )
         for time in times
     )
-    if policy not in {"if_changed", "never", "always"}:
-        raise Map1DProcessError(f"Unsupported map1d reprocess policy: {policy!r}.")
-    cache_exists = all(path.is_file() for path in cache_paths)
-    if policy == "never" and not cache_exists:
-        raise Map1DProcessError(
-            f"map1d cache is incomplete for {variable}/{chain.name} and "
-            "reprocess is 'never'."
-        )
-    if cache_exists and policy != "always":
+    if _may_reuse_cache(policy, cache_paths, f"{variable}/{chain.name}"):
         try:
             values = np.stack(
                 tuple(
@@ -985,6 +995,97 @@ def _read_or_process_series(
             fingerprint=fingerprint,
         )
     return values, f"Built map1d cache: {variable}/{chain.name}."
+
+
+def _may_reuse_cache(policy: str, cache_paths: tuple[Path, ...], label: str) -> bool:
+    """Return whether existing caches may be reused under the reprocess policy."""
+    if policy not in {"if_changed", "never", "always"}:
+        raise Map1DProcessError(f"Unsupported map1d reprocess policy: {policy!r}.")
+    cache_exists = all(path.is_file() for path in cache_paths)
+    if policy == "never" and not cache_exists:
+        raise Map1DProcessError(
+            f"map1d cache is incomplete for {label} and reprocess is 'never'."
+        )
+    return cache_exists and policy != "always"
+
+
+def _read_or_process_section_series(
+    map_path: Path,
+    layout: OutputLayout,
+    guard: OutputWriteGuard,
+    variable: str,
+    chain: Map1DChain,
+    indices: tuple[int, ...],
+    times: tuple[datetime, ...],
+    input_fingerprint: str,
+    policy: str,
+    context: QuantityContext,
+) -> tuple[np.ndarray, np.ndarray, tuple[Path, ...], bool]:
+    """Return layered values and interfaces for a chain, reusing caches when allowed.
+
+    The last element is True when every time slice came from the cache.
+    """
+    cache_paths = tuple(
+        map1d_section_cache_path(
+            layout,
+            variable=variable,
+            chain_name=chain.name,
+            time=time,
+        )
+        for time in times
+    )
+    expected = tuple(
+        map1d_cache_fingerprint(
+            input_fingerprint=input_fingerprint,
+            variable=variable,
+            chain=chain,
+            time=time,
+            kind="map1d_section",
+        )
+        for time in times
+    )
+    if _may_reuse_cache(policy, cache_paths, f"{variable}/{chain.name}"):
+        try:
+            loaded = tuple(
+                read_map1d_section_cache(
+                    path,
+                    expected_fingerprint=fingerprint,
+                    expected_points=chain.indices.size,
+                )
+                for path, fingerprint in zip(cache_paths, expected, strict=True)
+            )
+            values = np.stack(tuple(item[0] for item in loaded), axis=0)
+            interfaces = np.stack(tuple(item[1] for item in loaded), axis=0)
+            return values, interfaces, cache_paths, True
+        except (Map1DProcessError, ValueError):
+            pass
+
+    values, interfaces = read_map1d_section_series(
+        map_path,
+        variable,
+        chain,
+        indices,
+        context=context,
+    )
+    for time_values, time_interfaces, path, time, fingerprint in zip(
+        values,
+        interfaces,
+        cache_paths,
+        times,
+        expected,
+        strict=True,
+    ):
+        write_map1d_section_cache(
+            path,
+            guard,
+            values=time_values,
+            interfaces=time_interfaces,
+            chain=chain,
+            variable=variable,
+            time=time,
+            fingerprint=fingerprint,
+        )
+    return values, interfaces, cache_paths, False
 
 
 def _read_times(path: Path) -> tuple[datetime, ...]:

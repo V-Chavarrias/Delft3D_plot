@@ -465,10 +465,11 @@ def map1d_cache_fingerprint(
     variable: str,
     chain: Map1DChain,
     time: datetime,
+    kind: str = "map1d",
 ) -> str:
     """Build the identity of one persisted map1d time slice."""
     return fingerprint_artifact(
-        kind="map1d",
+        kind=kind,
         schema_version=CACHE_SCHEMA_VERSION,
         tool_version="d3dplot",
         algorithm_version=_MAP1D_CACHE_ALGORITHM_VERSION,
@@ -550,6 +551,95 @@ def read_map1d_cache(
     if values.shape != (expected_size,):
         raise Map1DProcessError(f"map1d cache has invalid point count: {path}.")
     return values
+
+
+def map1d_section_cache_path(
+    layout: OutputLayout,
+    *,
+    variable: str,
+    chain_name: str,
+    time: datetime,
+) -> Path:
+    """Return one guarded per-time cache path of a layered map1d slice."""
+    filename = format_hydrodynamic_timestamp(time)
+    return build_quantity_output_path(
+        layout,
+        OutputArea.CACHE_DATA,
+        variable,
+        prefix=("map1d-section",),
+        suffix=(chain_name,),
+        filename=f"{filename}.nc",
+    )
+
+
+def write_map1d_section_cache(
+    path: Path,
+    guard: OutputWriteGuard,
+    *,
+    values: np.ndarray,
+    interfaces: np.ndarray,
+    chain: Map1DChain,
+    variable: str,
+    time: datetime,
+    fingerprint: str,
+) -> None:
+    """Write one atomic, fingerprinted layered map1d time slice.
+
+    Values have shape (points, layers) and interfaces (points, layers + 1).
+    """
+    layer_values = np.asarray(values, dtype=np.float64)
+    layer_interfaces = np.asarray(interfaces, dtype=np.float64)
+    if layer_values.ndim != 2 or layer_values.shape[0] != chain.indices.size:
+        raise Map1DProcessError("map1d section cache values must match the chain.")
+    points, layers = layer_values.shape
+    if layer_interfaces.shape != (points, layers + 1):
+        raise Map1DProcessError("map1d section cache interfaces must match the values.")
+    with atomic_path(path, guard) as temporary:
+        with netCDF4.Dataset(temporary, mode="w", format="NETCDF4") as dataset:
+            dataset.createDimension("point", points)
+            dataset.createDimension("layer", layers)
+            dataset.createDimension("interface", layers + 1)
+            values_variable = dataset.createVariable("values", "f8", ("point", "layer"))
+            values_variable[:] = layer_values
+            interfaces_variable = dataset.createVariable(
+                "interfaces", "f8", ("point", "interface")
+            )
+            interfaces_variable[:] = layer_interfaces
+            dataset.setncattr("d3dplot_fingerprint", fingerprint)
+            dataset.setncattr("variable", variable)
+            dataset.setncattr("chain", chain.name)
+            dataset.setncattr("time", time.isoformat())
+            dataset.setncattr("location", chain.location)
+
+
+def read_map1d_section_cache(
+    path: Path,
+    *,
+    expected_fingerprint: str,
+    expected_points: int,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Read and verify one persisted layered map1d time slice."""
+    try:
+        with netCDF4.Dataset(path, mode="r") as dataset:
+            if dataset.getncattr("d3dplot_fingerprint") != expected_fingerprint:
+                raise Map1DProcessError(
+                    f"map1d section cache fingerprint changed: {path}."
+                )
+            values = np.asarray(dataset.variables["values"][:], dtype=np.float64)
+            interfaces = np.asarray(
+                dataset.variables["interfaces"][:], dtype=np.float64
+            )
+    except Map1DProcessError:
+        raise
+    except (KeyError, OSError, RuntimeError, TypeError, ValueError) as error:
+        raise Map1DProcessError(
+            f"Could not read map1d section cache {path}: {error}"
+        ) from error
+    if values.ndim != 2 or values.shape[0] != expected_points:
+        raise Map1DProcessError(f"map1d section cache has invalid point count: {path}.")
+    if interfaces.shape != (expected_points, values.shape[1] + 1):
+        raise Map1DProcessError(f"map1d section cache has invalid layers: {path}.")
+    return values, interfaces
 
 
 def map1d_geometry_fingerprint(

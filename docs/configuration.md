@@ -404,6 +404,10 @@ colour scale. `figure.x_limits` is ignored with a message. A list that mixes lay
 and flat variables draws the layered ones in `section` and skips flat variables for
 `section` with a message, and the reverse for the other views.
 
+The section values and bed-layer interfaces are cached per variable, chain and time
+in the data cache, with the same fingerprint and `reprocess` policy as the flat map1d
+caches. The `process` stage writes them and the `plot` stage reuses them.
+
 ## Static validation
 
 `d3dplot.validate.validate_config(data)` accepts parsed configuration data and
