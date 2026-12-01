@@ -13,8 +13,10 @@ from d3dplot.config.analysis import AnalysisConfigBase
 from d3dplot.config.base import ConfigModel, Duration
 from d3dplot.config.measurements import ProfileMeasurementsConfig
 
-Map1DView: TypeAlias = Literal["profile", "space_time", "all_times"]
+Map1DView: TypeAlias = Literal["profile", "space_time", "all_times", "section"]
 Map1DGrouping: TypeAlias = Literal["per_simulation", "all_simulations"]
+
+_SECTION_COMPARISONS = frozenset({"value", "difference_time"})
 
 
 def _default_views() -> list[Map1DView]:
@@ -108,4 +110,22 @@ class Map1DConfig(AnalysisConfigBase):
             raise ValueError(
                 "map1d branch_titles and branches must have equal lengths."
             )
+        return self
+
+    @model_validator(mode="after")
+    def validate_section_view(self) -> Map1DConfig:
+        if "section" not in self.views:
+            return self
+        unsupported = [
+            comparison
+            for comparison in self.comparisons
+            if comparison not in _SECTION_COMPARISONS
+        ]
+        if unsupported:
+            raise ValueError(
+                "The map1d 'section' view supports the 'value' and 'difference_time' "
+                f"comparisons only; got {unsupported}."
+            )
+        if self.vertical != "all":
+            raise ValueError("The map1d 'section' view requires vertical: all.")
         return self

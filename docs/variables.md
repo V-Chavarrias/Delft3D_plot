@@ -20,8 +20,8 @@ Registered computation callbacks run through the shared quantity engine.
 | `energy_head` | derived | `E` | - | face | - | `m` | `energy_head` | `water_level`, `velocity_magnitude` | - | - | `gravity` | inputs | 1 |
 | `froude_number` | derived | `Fr` | - | face | - | `1` | `fr` | `velocity_magnitude`, `water_depth` | - | - | `gravity`, `dry_depth_m` | inputs | 1 |
 | `grain_size_percentile` | derived | `d10`, `d50`, `d90` | - | face | `nBedLayers` | `m` | `grain_size_percentile` | `layer_fraction` | - | - | `sediment_diameters` | output | 1 |
-| `layer_fraction` | raw | `Fak`, `lyrfrac`, `Fs` | `mesh2d_lyrfrac` | face | `nBedLayers`, `nSedTot` | `1` | `volume_fraction_content_size_frac` | - | - | - | - | - | - |
-| `layer_thickness` | raw | `thlyr`, `La` | `mesh2d_thlyr` | face | `nBedLayers` | `m` | `sediment_thickness` | - | - | - | - | - | - |
+| `layer_fraction` | raw | `Fak`, `lyrfrac`, `Fs` | `mesh2d_lyrfrac`, `mesh1d_lyrfrac` | face | `nBedLayers`, `nSedTot` | `1` | `volume_fraction_content_size_frac` | - | - | - | - | - | - |
+| `layer_thickness` | raw | `thlyr`, `La` | `mesh2d_thlyr`, `mesh1d_thlyr` | face | `nBedLayers` | `m` | `sediment_thickness` | - | - | - | - | - | - |
 | `mean_grain_size_arithmetic` | derived | `dm` | - | face | `nBedLayers` | `m` | `dm` | `layer_fraction` | - | - | `sediment_diameters` | output | 2 |
 | `mean_grain_size_geometric` | derived | `dg` | - | face | `nBedLayers` | `m` | `dg` | `layer_fraction` | - | - | `sediment_diameters` | output | 2 |
 | `mean_grain_size_geometric_output` | raw | - | `mesh2d_dg` | face | - | `m` | `dg` | - | - | - | - | - | - |

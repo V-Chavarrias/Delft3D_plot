@@ -392,6 +392,18 @@ paths consistently across analyses.
 A complete annotated example with dummy paths is provided as
 `examples/map1d.yml` in the repository.
 
+A map1d `section` view (`views: [section]`, with `vertical: all`) draws a layered
+variable as bed layers stacked down from the bed level along the chain, as the
+`profile` section does for 2D results. Use it with layered variables such as
+`layer_thickness` or `mean_grain_size_geometric`. The horizontal axis is the chain
+distance, or river-km when `river_km` is set. Ticks on the distance axis use a `k` suffix for thousands (`300k`). The view makes one figure per chain,
+time and comparison. Its `comparisons` are `value` and `difference_time` only.
+`figure.y_limits` sets the elevation axis and `figure.color_limits` the colour scale,
+as for the 2D section view. This differs from `space_time`, where `y_limits` sets the
+colour scale. `figure.x_limits` is ignored with a message. A list that mixes layered
+and flat variables draws the layered ones in `section` and skips flat variables for
+`section` with a message, and the reverse for the other views.
+
 ## Static validation
 
 `d3dplot.validate.validate_config(data)` accepts parsed configuration data and

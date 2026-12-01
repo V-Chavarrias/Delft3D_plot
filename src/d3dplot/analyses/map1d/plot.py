@@ -8,10 +8,12 @@ from typing import Literal
 
 import matplotlib.dates as mdates
 import numpy as np
+from matplotlib.ticker import EngFormatter
 
 from d3dplot.analyses.map1d.process import Map1DChain, Map1DProcessError
 from d3dplot.config.figure import AxisLimit, FigureConfig
 from d3dplot.plotting.views.line import LineView
+from d3dplot.plotting.views.section import SectionView
 from d3dplot.plotting.views.space_time import SpaceTimeView
 
 Map1DComparison = Literal[
@@ -31,17 +33,20 @@ def comparison_values(
     reference_values: np.ndarray | None = None,
     reference_initial_values: np.ndarray | None = None,
 ) -> np.ndarray:
-    """Apply one map1d comparison to time-by-coordinate values."""
+    """Apply one map1d comparison to time-by-coordinate[-by-layer] values."""
     data = np.asarray(values, dtype=np.float64)
-    if data.ndim != 2:
-        raise Map1DProcessError("map1d values must have shape (time, coordinate).")
+    if data.ndim not in {2, 3}:
+        raise Map1DProcessError(
+            "map1d values must have shape (time, coordinate) or "
+            "(time, coordinate, layer)."
+        )
     if comparison == "value":
         return data
     if comparison == "difference_time":
         baseline = data[0] if initial_values is None else np.asarray(initial_values)
         if baseline.shape != data.shape[1:]:
             raise Map1DProcessError("map1d initial values do not match coordinates.")
-        return np.asarray(data - baseline[np.newaxis, :], dtype=np.float64)
+        return np.asarray(data - baseline[np.newaxis, ...], dtype=np.float64)
     if reference_values is None:
         raise Map1DProcessError(
             "map1d simulation differences require reference values."
@@ -71,8 +76,8 @@ def comparison_values(
     )
     if baseline.shape != data.shape[1:] or reference_baseline.shape != data.shape[1:]:
         raise Map1DProcessError("map1d comparison baselines do not match coordinates.")
-    result: np.ndarray = (data - baseline[np.newaxis, :]) - (
-        reference - reference_baseline[np.newaxis, :]
+    result: np.ndarray = (data - baseline[np.newaxis, ...]) - (
+        reference - reference_baseline[np.newaxis, ...]
     )
     return result
 
@@ -179,6 +184,40 @@ def create_space_time_view(
     view.axes.yaxis.set_major_formatter(
         mdates.ConciseDateFormatter(locator)  # type: ignore[no-untyped-call]
     )
+    return view
+
+
+def create_section_view(
+    chain: Map1DChain,
+    interfaces: np.ndarray,
+    values: np.ndarray,
+    *,
+    colormap: str,
+    colorbar_label: str,
+    x_label: str,
+    y_label: str,
+    title: str,
+    limits: tuple[float | None, float | None] | None = None,
+    y_limits: tuple[float | None, float | None] | None = None,
+    x_values: np.ndarray | None = None,
+) -> SectionView:
+    """Create a reusable distance-by-elevation view of bed-layer values."""
+    x_edges = _centre_edges(chain.offsets_m if x_values is None else x_values)
+    view = SectionView.create(
+        x_edges[:-1],
+        x_edges[1:],
+        interfaces,
+        values,
+        colormap=colormap,
+        colorbar_label=colorbar_label,
+        x_label=x_label,
+        y_label=y_label,
+        title=title,
+        limits=limits,
+        y_limits=y_limits,
+        grid=True,
+    )
+    view.axes.xaxis.set_major_formatter(EngFormatter(places=0, sep=""))
     return view
 
 

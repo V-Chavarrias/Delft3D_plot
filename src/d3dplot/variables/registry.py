@@ -293,7 +293,7 @@ VARIABLE_SPECS: Final[tuple[VariableSpec, ...]] = (
     ),
     _raw_spec(
         "layer_thickness",
-        ("mesh2d_thlyr",),
+        ("mesh2d_thlyr", "mesh1d_thlyr"),
         aliases=("thlyr", "La"),
         extra_dims=("nBedLayers",),
         units="m",
@@ -301,7 +301,7 @@ VARIABLE_SPECS: Final[tuple[VariableSpec, ...]] = (
     ),
     _raw_spec(
         "layer_fraction",
-        ("mesh2d_lyrfrac",),
+        ("mesh2d_lyrfrac", "mesh1d_lyrfrac"),
         aliases=("Fak", "lyrfrac", "Fs"),
         extra_dims=("nBedLayers", "nSedTot"),
         units="1",

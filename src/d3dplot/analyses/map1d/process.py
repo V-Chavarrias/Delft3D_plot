@@ -3,11 +3,11 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeVar
 
 import netCDF4
 import numpy as np
@@ -26,7 +26,7 @@ from d3dplot.store import (
 )
 from d3dplot.store.paths import OutputArea, build_quantity_output_path
 from d3dplot.variables.context import QuantityContext
-from d3dplot.variables.engine import QuantityEngine
+from d3dplot.variables.engine import QuantityEngine, QuantityTimeSession
 from d3dplot.variables.registry import (
     VariableSpec,
     get_variable_spec,
@@ -38,6 +38,7 @@ class Map1DProcessError(ValueError):
 
 
 _MAP1D_CACHE_ALGORITHM_VERSION = "3"
+_T = TypeVar("_T")
 
 
 @dataclass(frozen=True, slots=True)
@@ -236,6 +237,21 @@ class Map1DGrid:
         )
 
 
+_NETWORK_DIMENSIONS = ("mesh1d_nNodes", "mesh1d_nEdges")
+
+
+def _network_axis(name: str, dimensions: tuple[str, ...], ndim: int) -> int:
+    """Return the axis that indexes network nodes or edges, after time selection."""
+    if ndim == 1:
+        return 0
+    for axis, dimension in enumerate(dimensions):
+        if dimension in _NETWORK_DIMENSIONS:
+            return axis
+    raise Map1DProcessError(
+        f"map1d quantity {name!r} has no network dimension to select chain points."
+    )
+
+
 @dataclass(frozen=True, slots=True)
 class Map1DMapSession:
     """Read one selected time from a 1D map while reusing its open dataset."""
@@ -284,28 +300,30 @@ class Map1DMapSession:
             values = np.asarray(variable[tuple(index)], dtype=np.float64)
         else:
             values = np.asarray(variable[:], dtype=np.float64)
-        if self.indices is not None and values.ndim == 1:
-            if np.any(self.indices < 0) or np.any(self.indices >= values.size):
+        if self.indices is not None and values.ndim > 0:
+            spatial_dimensions = tuple(name for name in dimensions if name != "time")
+            axis = _network_axis(spec.name, spatial_dimensions, values.ndim)
+            if np.any(self.indices < 0) or np.any(self.indices >= values.shape[axis]):
                 raise Map1DProcessError(
                     f"map1d source indices exceed {spec.name!r} values."
                 )
-            values = values[self.indices]
+            values = np.take(values, self.indices, axis=axis)
         return MapReadResult(values=values, edge_orientation=None, issues=())
 
 
-def read_map1d_quantity_series(
+def _read_map1d_series(
     path: str | Path,
-    variable: str,
     chain: Map1DChain,
     time_indices: tuple[int, ...],
     *,
-    context: QuantityContext | None = None,
-) -> np.ndarray:
-    """Read one quantity along a chain for selected map-time indices."""
+    context: QuantityContext | None,
+    extract: Callable[[QuantityTimeSession], _T],
+) -> list[_T]:
+    """Evaluate one extraction on the quantity engine for each selected map time."""
     if not time_indices:
         raise Map1DProcessError("map1d quantity reading needs at least one time index.")
     engine = QuantityEngine(load_plugins=False)
-    values: list[np.ndarray] = []
+    results: list[_T] = []
     with netCDF4.Dataset(path, mode="r") as dataset:
         for time_index in time_indices:
             session = Map1DMapSession(
@@ -322,13 +340,70 @@ def read_map1d_quantity_series(
                 corrupt_partitions=(),
             )
             quantity = engine.at_time(session, entry, context or QuantityContext())
-            values.append(np.asarray(quantity.get(variable), dtype=np.float64))
+            results.append(extract(quantity))
+    return results
+
+
+def read_map1d_quantity_series(
+    path: str | Path,
+    variable: str,
+    chain: Map1DChain,
+    time_indices: tuple[int, ...],
+    *,
+    context: QuantityContext | None = None,
+) -> np.ndarray:
+    """Read one flat quantity along a chain for selected map-time indices."""
+    values = _read_map1d_series(
+        path,
+        chain,
+        time_indices,
+        context=context,
+        extract=lambda quantity: np.asarray(quantity.get(variable), dtype=np.float64),
+    )
     result = np.stack(values, axis=0)
     if result.ndim != 2 or result.shape[1] != chain.indices.size:
         raise Map1DProcessError(
             f"map1d quantity {variable!r} did not return one value per chain point."
         )
     return result
+
+
+def read_map1d_section_series(
+    path: str | Path,
+    variable: str,
+    chain: Map1DChain,
+    time_indices: tuple[int, ...],
+    *,
+    context: QuantityContext | None = None,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Read a bed-layer quantity and the bed-layer interfaces along a chain.
+
+    Returns values with shape (times, points, layers) and interfaces with shape
+    (times, points, layers + 1), where layer 0 is the top layer.
+    """
+    pairs = _read_map1d_series(
+        path,
+        chain,
+        time_indices,
+        context=context,
+        extract=lambda quantity: (
+            np.asarray(quantity.get(variable), dtype=np.float64),
+            np.asarray(quantity.bed_layer_interfaces(), dtype=np.float64),
+        ),
+    )
+    values = np.stack([pair[0] for pair in pairs], axis=0)
+    interfaces = np.stack([pair[1] for pair in pairs], axis=0)
+    if values.ndim != 3 or values.shape[1] != chain.indices.size:
+        raise Map1DProcessError(
+            f"map1d quantity {variable!r} is not a bed-layer quantity along the chain."
+        )
+    expected = (len(time_indices), chain.indices.size, values.shape[2] + 1)
+    if interfaces.shape != expected:
+        raise Map1DProcessError(
+            f"map1d bed-layer interfaces have shape {interfaces.shape}, "
+            f"expected {expected}."
+        )
+    return values, interfaces
 
 
 def read_map1d_river_km_coordinates(

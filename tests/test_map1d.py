@@ -7,9 +7,11 @@ from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 
+import matplotlib.pyplot as plt
 import netCDF4
 import numpy as np
 import pytest
+from pydantic import ValidationError
 
 import d3dplot.analyses.map1d.process as map1d_process
 import d3dplot.analyses.map1d.stage as map1d_stage
@@ -18,6 +20,7 @@ from d3dplot.analyses.map1d.plot import (
     comparison_values,
     create_all_times_view,
     create_profile_view,
+    create_section_view,
     create_space_time_view,
 )
 from d3dplot.analyses.map1d.process import (
@@ -33,6 +36,7 @@ from d3dplot.analyses.map1d.process import (
     read_map1d_geometry_cache,
     read_map1d_quantity_series,
     read_map1d_river_km_coordinates,
+    read_map1d_section_series,
     write_map1d_cache,
 )
 from d3dplot.analyses.map1d.stage import (
@@ -656,3 +660,139 @@ def test_map1d_process_stage_writes_caches_and_plot_stage_reuses_them(
     assert len(plotted.output_paths) == 2
     assert all(path.is_file() for path in plotted.output_paths)
     assert plotted.reused_cache_paths == processed.cache_paths
+
+
+def _add_bed_layers(path: Path) -> None:
+    with netCDF4.Dataset(path, mode="a") as dataset:
+        dataset.createDimension("mesh1d_nNodes", 5)
+        dataset.createDimension("nBedLayers", 3)
+        dataset.createDimension("nSedTot", 2)
+        thickness = dataset.createVariable(
+            "mesh1d_thlyr", "f8", ("time", "mesh1d_nNodes", "nBedLayers")
+        )
+        thickness[:] = np.broadcast_to([0.5, 1.0, 1.5], (2, 5, 3))
+        fraction = dataset.createVariable(
+            "mesh1d_lyrfrac",
+            "f8",
+            ("time", "mesh1d_nNodes", "nBedLayers", "nSedTot"),
+        )
+        fraction[:] = np.broadcast_to([1.0, 2.0], (2, 5, 3, 2))
+        bed = dataset.createVariable("mesh1d_mor_bl", "f8", ("time", "node"))
+        bed[:] = np.broadcast_to([100.0, 101.0, 102.0, 103.0, 104.0], (2, 5))
+
+
+@pytest.mark.unit
+def test_map1d_section_series_stacks_bed_layers_from_bed_level(tmp_path: Path) -> None:
+    path = tmp_path / "map1d_map.nc"
+    _write_map1d_map(path)
+    _add_bed_layers(path)
+    chain = Map1DGrid.from_map(path).chain("a", ["A"])
+
+    values, interfaces = read_map1d_section_series(
+        path, "layer_thickness", chain, (0, 1)
+    )
+
+    assert values.shape == (2, 3, 3)
+    assert interfaces.shape == (2, 3, 4)
+    np.testing.assert_allclose(values[0], np.tile([0.5, 1.0, 1.5], (3, 1)))
+    expected = np.asarray([100.0, 101.0, 102.0])[:, np.newaxis] - np.asarray(
+        [0.0, 0.5, 1.5, 3.0]
+    )
+    np.testing.assert_allclose(interfaces[0], expected)
+    np.testing.assert_allclose(interfaces[1], expected)
+
+
+@pytest.mark.unit
+def test_map1d_section_view_uses_compact_distance_ticks(tmp_path: Path) -> None:
+    path = tmp_path / "map1d_map.nc"
+    _write_map1d_map(path)
+    _add_bed_layers(path)
+    chain = Map1DGrid.from_map(path).chain("a", ["A"])
+    crossings = chain.indices.size
+    view = create_section_view(
+        chain,
+        np.tile([100.0, 99.0, 98.0, 97.0], (crossings, 1)),
+        np.ones((crossings, 3)),
+        colormap="viridis",
+        colorbar_label="value",
+        x_label="Distance [m]",
+        y_label="elevation [m]",
+        title="test",
+        x_values=np.asarray([0.0, 150000.0, 300000.0]),
+    )
+    try:
+        formatter = view.axes.xaxis.get_major_formatter()
+        assert formatter.format_data(300000.0) == "300k"
+        assert formatter.format_data(50000.0) == "50k"
+    finally:
+        plt.close(view.figure)
+
+
+@pytest.mark.unit
+def test_map1d_session_slices_network_axis_of_layered_fractions(tmp_path: Path) -> None:
+    path = tmp_path / "map1d_map.nc"
+    _write_map1d_map(path)
+    _add_bed_layers(path)
+
+    with netCDF4.Dataset(path, mode="r") as dataset:
+        session = Map1DMapSession(
+            dataset,
+            time_index=1,
+            indices=np.asarray([0, 2, 4], dtype=np.int64),
+        )
+        result = session.read(get_variable_spec("layer_fraction"), local_index=1)
+
+    assert result.values.shape == (3, 3, 2)
+    np.testing.assert_allclose(result.values[..., 0], 1.0)
+    np.testing.assert_allclose(result.values[..., 1], 2.0)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "options",
+    [
+        {"comparisons": ["difference_simulation"]},
+        {"vertical": "top"},
+    ],
+)
+def test_map1d_section_view_rejects_unsupported_options(
+    options: dict[str, object],
+) -> None:
+    with pytest.raises(ValidationError):
+        Map1DConfig(
+            branches=[["A"]],
+            branch_names=["a"],
+            views=["section"],
+            **options,
+        )
+
+
+@pytest.mark.integration
+def test_map1d_section_view_draws_bed_layers_and_skips_flat_views(
+    tmp_path: Path,
+) -> None:
+    simulation_path = tmp_path / "simulation"
+    simulation_path.mkdir()
+    map_path = simulation_path / "flow1d_map.nc"
+    _write_map1d_map(map_path)
+    _add_bed_layers(map_path)
+    analysis = Map1DConfig(
+        variables=["layer_thickness", "h"],
+        branches=[["A"]],
+        branch_names=["a"],
+        views=["section"],
+    )
+    project = ProjectConfig(
+        simulations=[SimulationConfig(path=simulation_path, label="run")],
+        analyses=[analysis],
+        output=OutputConfig(root=tmp_path / "generated"),
+    )
+
+    plotted = plot_map1d_stage(project)
+
+    assert len(plotted.output_paths) == 2
+    assert all(path.is_file() for path in plotted.output_paths)
+    assert all("section" in path.parts for path in plotted.output_paths)
+    assert any(
+        message.startswith("map1d skipped run/a/h:") for message in plotted.messages
+    )

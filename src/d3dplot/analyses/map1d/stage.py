@@ -20,6 +20,7 @@ from d3dplot.analyses.map1d.plot import (
     comparison_values,
     create_all_times_view,
     create_profile_view,
+    create_section_view,
     create_space_time_view,
 )
 from d3dplot.analyses.map1d.process import (
@@ -33,8 +34,10 @@ from d3dplot.analyses.map1d.process import (
     read_map1d_cache,
     read_map1d_quantity_series,
     read_map1d_river_km_coordinates,
+    read_map1d_section_series,
     write_map1d_cache,
 )
+from d3dplot.analyses.profile.limits import limit_rows, paired_limits
 from d3dplot.analyses.river_km_statistics.measurements import (
     ProfileMeasurement,
     load_profile_measurements,
@@ -50,8 +53,9 @@ from d3dplot.plotting.figure_names import (
     difference_subject,
     figure_file_path,
 )
-from d3dplot.plotting.finalize import FigureContext, finalize_figure
+from d3dplot.plotting.finalize import FigureContext, close_figure, finalize_figure
 from d3dplot.plotting.time import format_time_label
+from d3dplot.plotting.views.section import SectionView
 from d3dplot.plotting.writers import get_figure_writer
 from d3dplot.simulation.discover import SimulationKind, discover_simulation
 from d3dplot.simulation.time_utils import (
@@ -274,6 +278,47 @@ def _plot_analysis(
                     tolerance_m=analysis.river_km.tolerance_m,
                 )
                 x_label = "River km"
+            if _is_layered_variable(variable):
+                if render_figures and "section" in analysis.views:
+                    _render_section_chain(
+                        project=project,
+                        analysis=analysis,
+                        simulation=simulation,
+                        map_path=map_path,
+                        variable=variable,
+                        chain=chain,
+                        chain_name=chain_name,
+                        chain_title=chain_title,
+                        indices=indices,
+                        selected_times=selected_times,
+                        x_values=x_values,
+                        x_label=x_label,
+                        context=quantity_context,
+                        layout=layout,
+                        guard=guard,
+                        fingerprint=fingerprint,
+                        hooks=hooks,
+                        messages=messages,
+                        outputs=outputs,
+                        reused=reused,
+                    )
+                else:
+                    messages.append(
+                        f"map1d skipped {simulation.label}/{chain_name}/{variable}: "
+                        "layered variables are rendered only in the section view."
+                    )
+                if diagnostic is not None:
+                    diagnostic(messages[-1])
+                continue
+            flat_views = tuple(view for view in analysis.views if view != "section")
+            if render_figures and not flat_views:
+                messages.append(
+                    f"map1d skipped {simulation.label}/{chain_name}/{variable}: "
+                    "the section view needs a layered variable."
+                )
+                if diagnostic is not None:
+                    diagnostic(messages[-1])
+                continue
             values, cache_message = _read_or_process_series(
                 map_path,
                 layout,
@@ -461,7 +506,7 @@ def _plot_analysis(
                         zone=zone,
                         compared=compared,
                         comparison=comparison,
-                        view_names=analysis.views,
+                        view_names=flat_views,
                         x_values=x_values,
                         x_label=x_label,
                         x_limits=x_limits,
@@ -672,6 +717,193 @@ def _render_map1d_views(
                 hooks,
             )
             outputs.append(output_path)
+
+
+def _is_layered_variable(variable: str) -> bool:
+    try:
+        return "nBedLayers" in get_variable_spec(variable).extra_dims
+    except UnknownVariableError:
+        return False
+
+
+def _render_section_chain(
+    *,
+    project: ProjectConfig,
+    analysis: Map1DConfig,
+    simulation: SimulationConfig,
+    map_path: Path,
+    variable: str,
+    chain: Map1DChain,
+    chain_name: str,
+    chain_title: str,
+    indices: tuple[int, ...],
+    selected_times: tuple[datetime, ...],
+    x_values: np.ndarray | None,
+    x_label: str,
+    context: QuantityContext,
+    layout: OutputLayout,
+    guard: OutputWriteGuard,
+    fingerprint: str,
+    hooks: list[str],
+    messages: list[str],
+    outputs: list[Path],
+    reused: list[Path],
+) -> None:
+    """Render the section view of one layered variable along one chain."""
+    if project.effective_figure(analysis).x_limits is not None:
+        messages.append(
+            "map1d section views do not apply x_limits; the horizontal axis is "
+            "automatic."
+        )
+    values, interfaces = read_map1d_section_series(
+        map_path,
+        variable,
+        chain,
+        indices,
+        context=context,
+    )
+    own_offset = _display_offset(map_path, simulation.label, messages)
+    zone = figure_timezone(
+        own_offset=own_offset,
+        reference_offset=own_offset,
+        explicit_time_zone=(
+            None if project.time_zone is None else str(project.time_zone)
+        ),
+        compares_simulations=False,
+    )
+    display_times = tuple(time.astimezone(zone) for time in selected_times)
+    for comparison in analysis.comparisons:
+        _render_section_views(
+            project=project,
+            analysis=analysis,
+            simulation=simulation,
+            variable=variable,
+            chain=chain,
+            chain_name=chain_name,
+            chain_title=chain_title,
+            times=display_times,
+            zone=zone,
+            compared=comparison_values(values, comparison),
+            interfaces=interfaces,
+            comparison=comparison,
+            x_values=x_values,
+            x_label=x_label,
+            layout=layout,
+            guard=guard,
+            fingerprint=fingerprint,
+            hooks=hooks,
+            outputs=outputs,
+            reused=reused,
+        )
+
+
+def _render_section_views(
+    *,
+    project: ProjectConfig,
+    analysis: Map1DConfig,
+    simulation: SimulationConfig,
+    variable: str,
+    chain: Map1DChain,
+    chain_name: str,
+    chain_title: str,
+    times: tuple[datetime, ...],
+    zone: tzinfo,
+    compared: np.ndarray,
+    interfaces: np.ndarray,
+    comparison: str,
+    x_values: np.ndarray | None,
+    x_label: str,
+    layout: OutputLayout,
+    guard: OutputWriteGuard,
+    fingerprint: str,
+    hooks: list[str],
+    outputs: list[Path],
+    reused: list[Path],
+) -> None:
+    """Draw one section view per limit row and update it for every time."""
+    style = project.effective_figure(analysis)
+    figure_limits = paired_limits(
+        limit_rows(style.y_limits, variable, comparison, option="y_limits"),
+        limit_rows(style.color_limits, variable, comparison, option="color_limits"),
+    )
+    value_label = axis_label(
+        get_variable_spec(variable).label_key,
+        project.language,
+        datum=project.labels.vertical_datum,
+        extra_dictionaries=project.labels.extra_dictionaries,
+        kind=comparison_label_kind(comparison),
+    )
+    elevation_label = axis_label(
+        "elevation",
+        project.language,
+        datum=project.labels.vertical_datum,
+        extra_dictionaries=project.labels.extra_dictionaries,
+    )
+    colormap = resolve_colormap(comparison)
+    views: dict[int, SectionView] = {}
+    try:
+        for row, (y_limits, colour_limits) in enumerate(figure_limits):
+            limit_folder = None if len(figure_limits) == 1 else f"l{row + 1}"
+            for index, time in enumerate(times):
+                output_path = _figure_path(
+                    layout,
+                    simulation.label,
+                    variable,
+                    chain_name,
+                    "section",
+                    comparison,
+                    time,
+                    zone=zone,
+                    limit_folder=limit_folder,
+                )
+                if output_path.exists() and project.replot == "never":
+                    reused.append(output_path)
+                    continue
+                title = f"{chain_title} - {format_time_label(time, style.time_format)}"
+                view = views.get(row)
+                if view is None:
+                    view = create_section_view(
+                        chain,
+                        interfaces[index],
+                        compared[index],
+                        colormap=colormap,
+                        colorbar_label=value_label,
+                        x_label=x_label,
+                        y_label=elevation_label,
+                        title=title,
+                        limits=colour_limits,
+                        y_limits=y_limits,
+                        x_values=x_values,
+                    )
+                    views[row] = view
+                else:
+                    view.update(
+                        interfaces[index],
+                        compared[index],
+                        title=title,
+                        limits=colour_limits,
+                        y_limits=y_limits,
+                    )
+                _finalize(
+                    view.figure,
+                    view.axes,
+                    project,
+                    analysis,
+                    simulation,
+                    variable,
+                    comparison,
+                    "section",
+                    time,
+                    output_path,
+                    fingerprint,
+                    guard,
+                    hooks,
+                    close=False,
+                )
+                outputs.append(output_path)
+    finally:
+        for view in views.values():
+            close_figure(view.figure)
 
 
 def _read_or_process_series(
@@ -993,6 +1225,7 @@ def _finalize(
     fingerprint: str,
     guard: OutputWriteGuard,
     hooks: list[str],
+    close: bool = True,
 ) -> None:
     context = FigureContext(
         analysis="map1d",
@@ -1021,4 +1254,5 @@ def _finalize(
         get_figure_writer("png"),
         metadata={"figure_fingerprint": fingerprint},
         guard=guard,
+        close=close,
     )
