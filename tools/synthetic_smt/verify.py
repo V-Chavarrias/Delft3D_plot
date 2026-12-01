@@ -64,6 +64,7 @@ def verify(case: Path):
         plain_fm_times,
         subrun_times,
     )
+    from fm_1d import build_topology
     from mesh import make_centreline, make_mesh
     from params import Params
 
@@ -201,6 +202,19 @@ def verify(case: Path):
         "plain FM: partitioned and single maps merge to the global mesh "
         "with 40 expected map times; 3D FM fields are readable"
     )
+
+    # 1D network: map dimensions match the topology; exactly one junction node
+    topo = build_topology(p, make_centreline(p))
+    one_d_map = case / "simulations" / "fm_1d" / "output_1d" / "dflowfm_map.nc"
+    with netCDF4.Dataset(one_d_map) as ds:
+        assert ds.dimensions["mesh1d_nNodes"].size == len(topo.node_s)
+        assert ds.dimensions["mesh1d_nEdges"].size == len(topo.edge_offset)
+        assert ds["time"].size == len(plain_run.time)
+        for name in ("mesh1d_s1", "mesh1d_waterdepth", "mesh1d_q1"):
+            assert np.isfinite(ds[name][:]).all(), f"{name}: non-finite values"
+    degree = np.bincount(topo.edge_nodes.ravel(), minlength=len(topo.node_s))
+    assert (degree == 3).sum() == 1, "1D network must have one junction node"
+    _ok("plain FM 1D: map dimensions match the network; one junction node")
 
     # land boundary: .ldb only, with 3 polylines
     ldb_objects = _tekal_object_count(case / "inputs" / "ldb" / "synthetic.ldb")
