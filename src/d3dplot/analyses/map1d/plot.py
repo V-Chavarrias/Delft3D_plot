@@ -8,7 +8,6 @@ from typing import Literal
 
 import matplotlib.dates as mdates
 import numpy as np
-from matplotlib.ticker import EngFormatter
 
 from d3dplot.analyses.map1d.process import Map1DChain, Map1DProcessError
 from d3dplot.config.figure import AxisLimit, FigureConfig
@@ -217,7 +216,6 @@ def create_section_view(
         y_limits=y_limits,
         grid=True,
     )
-    view.axes.xaxis.set_major_formatter(EngFormatter(places=0, sep=""))
     return view
 
 

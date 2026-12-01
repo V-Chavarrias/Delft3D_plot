@@ -797,9 +797,10 @@ def test_map1d_section_view_uses_compact_distance_ticks(tmp_path: Path) -> None:
         x_values=np.asarray([0.0, 150000.0, 300000.0]),
     )
     try:
+        view.figure.canvas.draw()
         formatter = view.axes.xaxis.get_major_formatter()
-        assert formatter.format_data(300000.0) == "300k"
-        assert formatter.format_data(50000.0) == "50k"
+        assert formatter.format_data(300000.0) == "3e+05"
+        assert formatter.format_data(50000.0) == "5e+04"
     finally:
         plt.close(view.figure)
 

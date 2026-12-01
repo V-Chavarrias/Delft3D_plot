@@ -95,6 +95,53 @@ def test_grid_is_drawn_behind_the_section_polygons() -> None:
 
 
 @pytest.mark.unit
+def test_large_distance_ticks_use_matlab_exponential_labels() -> None:
+    view = SectionView.create(
+        np.array([0.0, 150000.0]),
+        np.array([150000.0, 350000.0]),
+        np.array([[0.0, 1.0, 3.0], [0.0, 2.0, 3.0]]),
+        np.array([[1.0, 2.0], [3.0, 4.0]]),
+        colormap="viridis",
+        colorbar_label="value",
+        x_label="distance",
+        y_label="elevation",
+        title="section",
+    )
+    try:
+        view.figure.canvas.draw()
+        labels = [tick.get_text() for tick in view.axes.get_xticklabels()]
+        assert "5e+04" in labels
+        assert "1.5e+05" in labels
+        assert "0" in labels
+    finally:
+        plt.close(view.figure)
+
+
+@pytest.mark.unit
+def test_small_distance_ticks_stay_plain() -> None:
+    view = SectionView.create(
+        np.array([0.0, 1.0]),
+        np.array([1.0, 2.0]),
+        np.array([[0.0, 1.0, 3.0], [0.0, 2.0, 3.0]]),
+        np.array([[1.0, 2.0], [3.0, 4.0]]),
+        colormap="viridis",
+        colorbar_label="value",
+        x_label="distance",
+        y_label="elevation",
+        title="section",
+    )
+    try:
+        view.figure.canvas.draw()
+        labels = [
+            tick.get_text() for tick in view.axes.get_xticklabels() if tick.get_text()
+        ]
+        assert labels
+        assert all("e" not in label for label in labels)
+    finally:
+        plt.close(view.figure)
+
+
+@pytest.mark.unit
 def test_nan_values_are_masked_and_shape_changes_are_rejected() -> None:
     view = SectionView.create(
         np.array([0.0, 1.0]),

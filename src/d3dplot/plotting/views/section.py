@@ -16,6 +16,7 @@ from matplotlib.collections import PolyCollection
 from matplotlib.colorbar import Colorbar
 from matplotlib.figure import Figure
 
+from d3dplot.plotting.ticks import AutoTickFormatter
 from d3dplot.plotting.views.space_time import _resolved_limits
 
 _Array = Any
@@ -70,6 +71,7 @@ class SectionView:
         axes.set_title(title)
         axes.set_xlim(float(np.min(starts)), float(np.max(stops)))
         axes.set_ylim(*_axis_range(edges, y_limits))
+        axes.xaxis.set_major_formatter(AutoTickFormatter())
         if grid:
             axes.grid(True, which="major")
             axes.set_axisbelow(True)

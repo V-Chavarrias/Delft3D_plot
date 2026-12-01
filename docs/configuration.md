@@ -396,7 +396,10 @@ A map1d `section` view (`views: [section]`, with `vertical: all`) draws a layere
 variable as bed layers stacked down from the bed level along the chain, as the
 `profile` section does for 2D results. Use it with layered variables such as
 `layer_thickness` or `mean_grain_size_geometric`. The horizontal axis is the chain
-distance, or river-km when `river_km` is set. Ticks on the distance axis use a `k` suffix for thousands (`300k`). The view makes one figure per chain,
+distance, or river-km when `river_km` is set. Tick labels on the section axes are plain numbers
+for small ranges and Matlab-style exponential numbers (`5e+04`, `1.5e+05`) once a tick reaches
+10000 in magnitude, chosen from the drawn ticks; the same applies to the 2D `profile` section.
+The view makes one figure per chain,
 time and comparison. Its `comparisons` are `value` and `difference_time` only.
 `figure.y_limits` sets the elevation axis and `figure.color_limits` the colour scale,
 as for the 2D section view. This differs from `space_time`, where `y_limits` sets the
