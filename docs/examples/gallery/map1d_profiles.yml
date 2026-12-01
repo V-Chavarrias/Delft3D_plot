@@ -1,0 +1,23 @@
+# Bed level along the river as profiles and in one figure with all times
+# The same river and side channel as the space-time example. The profile is drawn at the first output time, and the all-times figure shows the first and last output times.
+
+simulations:
+  # Path relative to the folder where d3dplot runs (the repository root).
+  - path: data_local/synthetic_gallery/simulations/fm_1d
+    label: fm1d
+
+language: en
+
+analyses:
+  - analysis: map1d
+    variables: [bed_level]
+    branches:
+      - [MAIN_UP, MAIN_DOWN]
+      - [MAIN_UP, DIST_A]
+    branch_names: [main, side]
+    branch_titles: [Main river, Side channel]
+    times:
+      at: [1, Inf]
+      axis: hydrodynamic
+    views: [profile, all_times]
+    comparisons: [value]

@@ -1,0 +1,30 @@
+# Mean bed level by river-km and region
+# Mean bed level for two regions along river-km 10 to 20. Shows the profile at the last output time, a space-time figure, and a time series at one river-km value. The cumulative view is left out: it integrates values over time, which suits fluxes rather than bed level.
+
+simulations:
+  # Path relative to the folder where d3dplot runs (the repository root).
+  - path: data_local/synthetic_gallery/simulations/fm_single
+    label: single
+
+language: en
+
+analyses:
+  - analysis: river_km_statistics
+    variables: [bed_level]
+    regions:
+      - name: left
+        polygon: data_local/synthetic_gallery/inputs/regions/L1L3.shp
+      - name: right
+        polygon: data_local/synthetic_gallery/inputs/regions/R1R3.shp
+    river_km:
+      file: data_local/synthetic_gallery/inputs/rkm/rkm.csv
+      sets:
+        coarse:
+          start: 10
+          end: 20
+          step: 0.5
+    statistics: [mean]
+    views: [profile, space_time, time_series]
+    time_series_locations_km: [14]
+    times:
+      at: [1, Inf]

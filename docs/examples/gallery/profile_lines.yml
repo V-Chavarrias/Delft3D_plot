@@ -1,0 +1,20 @@
+# Bed level along a cross-section
+# A cross-section across the channel at the middle bend, shown at the last output time, plus the difference since the first output time. The space-time view of the same bed level is in map1d_space_time.
+
+simulations:
+  # Path relative to the folder where d3dplot runs (the repository root).
+  - path: data_local/synthetic_gallery/simulations/fm_single
+    label: single
+
+language: en
+
+analyses:
+  - analysis: profile
+    variables: [bed_level]
+    lines:
+      - name: cross_section
+        coordinates: [[179390, 334692], [179990, 334692]]
+    views: [profile]
+    comparisons: [value, difference_time]
+    times:
+      at: [1, Inf]

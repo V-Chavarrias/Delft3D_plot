@@ -1,0 +1,18 @@
+# Velocity magnitude with velocity vectors on a 2D map
+# Scaled arrows show the flow direction and speed over the meander at the last output time.
+
+simulations:
+  # Path relative to the folder where d3dplot runs (the repository root).
+  - path: data_local/synthetic_gallery/simulations/fm_single
+    label: single
+
+language: en
+
+analyses:
+  - analysis: map2d
+    variables: [velocity_magnitude]
+    times:
+      at: [Inf]
+    velocity_vectors: scaled
+    map:
+      aspect: equal

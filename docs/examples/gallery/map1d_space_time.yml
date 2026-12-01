@@ -1,0 +1,25 @@
+# Bed level along a river with a side channel
+# The main river (MAIN_UP, then MAIN_DOWN) and a side channel (DIST_A) that leaves it at the junction. Space-time figures show both reaches over all times.
+
+simulations:
+  # Path relative to the folder where d3dplot runs (the repository root).
+  - path: data_local/synthetic_gallery/simulations/fm_1d
+    label: fm1d
+
+language: en
+
+analyses:
+  - analysis: map1d
+    variables: [bed_level]
+    # Each chain is one river reach, listed in flow order.
+    branches:
+      - [MAIN_UP, MAIN_DOWN]
+      - [MAIN_UP, DIST_A]
+    branch_names: [main, side]
+    branch_titles: [Main river, Side channel]
+    times:
+      at: all
+      axis: hydrodynamic
+    views: [space_time]
+    # value: the plotted values. difference_time: change since the first time.
+    comparisons: [value, difference_time]
