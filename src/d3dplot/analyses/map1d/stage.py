@@ -32,13 +32,17 @@ from d3dplot.analyses.map1d.process import (
     map1d_cache_path,
     map1d_input_fingerprint,
     map1d_section_cache_path,
+    map1d_section_interfaces_cache_path,
+    map1d_section_interfaces_fingerprint,
     read_map1d_cache,
     read_map1d_quantity_series,
     read_map1d_river_km_coordinates,
     read_map1d_section_cache,
+    read_map1d_section_interfaces_cache,
     read_map1d_section_series,
     write_map1d_cache,
     write_map1d_section_cache,
+    write_map1d_section_interfaces_cache,
 )
 from d3dplot.analyses.profile.limits import limit_rows, paired_limits
 from d3dplot.analyses.river_km_statistics.measurements import (
@@ -1023,9 +1027,11 @@ def _read_or_process_section_series(
 ) -> tuple[np.ndarray, np.ndarray, tuple[Path, ...], bool]:
     """Return layered values and interfaces for a chain, reusing caches when allowed.
 
-    The last element is True when every time slice came from the cache.
+    Values are cached per variable and the interfaces per chain, so layered
+    variables of one chain share their interface files. The last element is True
+    when every time slice came from the cache.
     """
-    cache_paths = tuple(
+    value_paths = tuple(
         map1d_section_cache_path(
             layout,
             variable=variable,
@@ -1034,7 +1040,7 @@ def _read_or_process_section_series(
         )
         for time in times
     )
-    expected = tuple(
+    value_fingerprints = tuple(
         map1d_cache_fingerprint(
             input_fingerprint=input_fingerprint,
             variable=variable,
@@ -1044,18 +1050,55 @@ def _read_or_process_section_series(
         )
         for time in times
     )
+    interface_paths = tuple(
+        map1d_section_interfaces_cache_path(
+            layout,
+            chain_name=chain.name,
+            time=time,
+        )
+        for time in times
+    )
+    interface_fingerprints = tuple(
+        map1d_section_interfaces_fingerprint(
+            input_fingerprint=input_fingerprint,
+            chain=chain,
+            time=time,
+        )
+        for time in times
+    )
+    cache_paths = value_paths + interface_paths
     if _may_reuse_cache(policy, cache_paths, f"{variable}/{chain.name}"):
         try:
-            loaded = tuple(
-                read_map1d_section_cache(
-                    path,
-                    expected_fingerprint=fingerprint,
-                    expected_points=chain.indices.size,
-                )
-                for path, fingerprint in zip(cache_paths, expected, strict=True)
+            values = np.stack(
+                tuple(
+                    read_map1d_section_cache(
+                        path,
+                        expected_fingerprint=fingerprint,
+                        expected_points=chain.indices.size,
+                    )
+                    for path, fingerprint in zip(
+                        value_paths, value_fingerprints, strict=True
+                    )
+                ),
+                axis=0,
             )
-            values = np.stack(tuple(item[0] for item in loaded), axis=0)
-            interfaces = np.stack(tuple(item[1] for item in loaded), axis=0)
+            interfaces = np.stack(
+                tuple(
+                    read_map1d_section_interfaces_cache(
+                        path,
+                        expected_fingerprint=fingerprint,
+                        expected_points=chain.indices.size,
+                    )
+                    for path, fingerprint in zip(
+                        interface_paths, interface_fingerprints, strict=True
+                    )
+                ),
+                axis=0,
+            )
+            if interfaces.shape[2] != values.shape[2] + 1:
+                raise Map1DProcessError(
+                    f"map1d section caches disagree on layers: {variable}/{chain.name}."
+                )
             return values, interfaces, cache_paths, True
         except (Map1DProcessError, ValueError):
             pass
@@ -1067,23 +1110,40 @@ def _read_or_process_section_series(
         indices,
         context=context,
     )
-    for time_values, time_interfaces, path, time, fingerprint in zip(
+    for (
+        time_values,
+        time_interfaces,
+        value_path,
+        value_fingerprint,
+        interface_path,
+        interface_fingerprint,
+        time,
+    ) in zip(
         values,
         interfaces,
-        cache_paths,
+        value_paths,
+        value_fingerprints,
+        interface_paths,
+        interface_fingerprints,
         times,
-        expected,
         strict=True,
     ):
         write_map1d_section_cache(
-            path,
+            value_path,
             guard,
             values=time_values,
-            interfaces=time_interfaces,
             chain=chain,
             variable=variable,
             time=time,
-            fingerprint=fingerprint,
+            fingerprint=value_fingerprint,
+        )
+        write_map1d_section_interfaces_cache(
+            interface_path,
+            guard,
+            interfaces=time_interfaces,
+            chain=chain,
+            time=time,
+            fingerprint=interface_fingerprint,
         )
     return values, interfaces, cache_paths, False
 

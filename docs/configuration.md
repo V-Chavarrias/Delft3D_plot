@@ -404,9 +404,10 @@ colour scale. `figure.x_limits` is ignored with a message. A list that mixes lay
 and flat variables draws the layered ones in `section` and skips flat variables for
 `section` with a message, and the reverse for the other views.
 
-The section values and bed-layer interfaces are cached per variable, chain and time
-in the data cache, with the same fingerprint and `reprocess` policy as the flat map1d
-caches. The `process` stage writes them and the `plot` stage reuses them.
+The section values are cached per variable, chain and time, and the bed-layer
+interfaces per chain and time, shared by all layered variables of the chain. Both
+use the same fingerprint and `reprocess` policy as the flat map1d caches. The
+`process` stage writes them and the `plot` stage reuses them.
 
 ## Static validation
 

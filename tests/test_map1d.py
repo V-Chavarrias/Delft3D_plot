@@ -33,14 +33,17 @@ from d3dplot.analyses.map1d.process import (
     map1d_cache_path,
     map1d_input_fingerprint,
     map1d_section_cache_path,
+    map1d_section_interfaces_cache_path,
     read_map1d_cache,
     read_map1d_geometry_cache,
     read_map1d_quantity_series,
     read_map1d_river_km_coordinates,
     read_map1d_section_cache,
+    read_map1d_section_interfaces_cache,
     read_map1d_section_series,
     write_map1d_cache,
     write_map1d_section_cache,
+    write_map1d_section_interfaces_cache,
 )
 from d3dplot.analyses.map1d.stage import (
     _axis_limit_pairs,
@@ -713,39 +716,54 @@ def test_map1d_section_cache_round_trip_is_guarded(tmp_path: Path) -> None:
     layout = OutputLayout(tmp_path / "output")
     guard = initialize_output_root(layout, tool_version="test", forbidden_roots=())
     time = datetime(2021, 1, 1, tzinfo=UTC)
-    cache_path = map1d_section_cache_path(
+    value_path = map1d_section_cache_path(
         layout,
         variable="layer_thickness",
         chain_name=chain.name,
         time=time,
     )
+    interface_path = map1d_section_interfaces_cache_path(
+        layout,
+        chain_name=chain.name,
+        time=time,
+    )
     values = np.ones((3, 3))
     interfaces = np.tile([3.0, 2.0, 1.0, 0.0], (3, 1))
-    write_kwargs = {
-        "chain": chain,
-        "variable": "layer_thickness",
-        "time": time,
-    }
     with pytest.raises(Map1DProcessError):
         write_map1d_section_cache(
-            cache_path,
+            value_path,
             guard,
             values=np.ones((2, 3)),
-            interfaces=interfaces,
+            chain=chain,
+            variable="layer_thickness",
+            time=time,
             fingerprint="fingerprint",
-            **write_kwargs,
         )
     write_map1d_section_cache(
-        cache_path,
+        value_path,
         guard,
         values=values,
-        interfaces=interfaces,
+        chain=chain,
+        variable="layer_thickness",
+        time=time,
         fingerprint="fingerprint",
-        **write_kwargs,
+    )
+    write_map1d_section_interfaces_cache(
+        interface_path,
+        guard,
+        interfaces=interfaces,
+        chain=chain,
+        time=time,
+        fingerprint="fingerprint",
     )
 
-    loaded_values, loaded_interfaces = read_map1d_section_cache(
-        cache_path,
+    loaded_values = read_map1d_section_cache(
+        value_path,
+        expected_fingerprint="fingerprint",
+        expected_points=3,
+    )
+    loaded_interfaces = read_map1d_section_interfaces_cache(
+        interface_path,
         expected_fingerprint="fingerprint",
         expected_points=3,
     )
@@ -753,8 +771,8 @@ def test_map1d_section_cache_round_trip_is_guarded(tmp_path: Path) -> None:
     np.testing.assert_allclose(loaded_values, values)
     np.testing.assert_allclose(loaded_interfaces, interfaces)
     with pytest.raises(Map1DProcessError):
-        read_map1d_section_cache(
-            cache_path,
+        read_map1d_section_interfaces_cache(
+            interface_path,
             expected_fingerprint="other",
             expected_points=3,
         )
@@ -880,8 +898,15 @@ def test_map1d_section_process_writes_caches_and_plot_stage_reuses_them(
     processed = process_map1d_stage(project)
 
     assert processed.output_paths == ()
-    assert len(processed.cache_paths) == 2
+    # Two times give two value files and two interface files.
+    assert len(processed.cache_paths) == 4
     assert all(path.is_file() for path in processed.cache_paths)
+    interface_paths = [
+        path
+        for path in processed.cache_paths
+        if "map1d-section-interfaces" in path.parts
+    ]
+    assert len(interface_paths) == 2
 
     plotted = plot_map1d_stage(project)
 
