@@ -31,8 +31,9 @@ It also checks that every map variable has all its time steps.
 | `simulations/r001`, `r002` | SMT runs: `smt.yml`, `sed/`, `output/0..3/` with `dflowfm.mdu`, `dflowfm_000p.mdu`, `mor.mor`, `dimr_config.xml`, `synthetic_net.nc`, `results/dflowfm_000p_map.nc`, `.dia`. r002 erodes faster. r001 has NaN/Inf bed levels in a few cells (sub-run 2, last time) |
 | `simulations/variants/` | `running` (has `output/work`; last sub-run truncated), `crashed` (stopped before `TStop`), `non_partitioned`, `gap` (sub-run 2 missing), `corrupt_partition` (sub-run 0, partition 1: garbage `time`/`morft` and ±1e308 values at map times 1–2, as `r209` sub-run 0 partition 0021) |
 | `simulations/fm_partitioned/` | Plain FM: one root `dflowfm.mdu`, `dimr_config.xml`, three partition map files, 40 map times in `DFM_OUTPUT_dflowfm/`; no `smt.yml` |
-| `simulations/fm_single/` | Plain FM: one root `dflowfm.mdu`, one unpartitioned map file and explicit `OutputDir=single_output`; no `smt.yml` |
+| `simulations/fm_single/` | Plain FM: one root `dflowfm.mdu`, one unpartitioned map file and explicit `OutputDir=single_output`, plus `dflowfm_his.nc` with the stations `ST_UPSTREAM`, `ST_BEND_LEFT`, `ST_BEND_RIGHT` and `ST_DOWNSTREAM` (taken from the nearest map faces); no `smt.yml` |
 | `simulations/fm_3d/` | Plain FM sigma-layer case with layered velocity, salinity, tracer, interface fields, and a `.sub` decay-rate input |
+| `simulations/fm_1d/` | Plain FM 1D network (`synthetic_1d_net.nc`): `MAIN_UP` (0–6 km) and `MAIN_DOWN` (6 km to the end) meet at a junction node, with side channel `DIST_A`; map output in `output_1d/`, 40 times, with bed level, water level, velocity, discharge and sediment layers |
 | `inputs/rkm/` | river-km files in the fixed format `x, y, <km>_<TAG>, km`: Maas (`MA`), generic (`SY`), Rijntakken (`WA`); 100 m, 1 km and 3 km spacing |
 | `inputs/regions/` | `L1R1` (summer bed), `L1L3`/`R1R3` (halves), `WIDE` (whole width) |
 | `inputs/ldb/` | land boundary as `.ldb` (Tekal), the only accepted input format (a `.mat` is only ever a cache) |
@@ -69,5 +70,8 @@ Not yet generated: a MAT v7.3 (HDF5) variant of the SMB measurement files.
 | `measurements.py` | SMB `.mat`, rasters + VRT, vakken shapefiles, catalogues |
 | `expected.py` | expected results |
 | `matlab_script.py` | Matlab `D3D_plot` input |
+| `fm_1d.py` | plain FM 1D map output (branches with a junction) |
+| `his_files.py` | history (HIS) output of the `fm_single` stations, written from its map file |
 | `verify.py` | self-check |
 | `generate.py` | entry point |
+| `build_gallery.py` | runs the `docs/examples/gallery` YAML files on the case and rebuilds `docs/gallery.md` (generate with `--out data_local/synthetic_gallery` first) |

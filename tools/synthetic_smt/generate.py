@@ -26,6 +26,7 @@ from fields import (
     subrun_times,
     three_dimensional_fields,
 )
+from fm_1d import write_plain_fm_1d
 from fm_files import (
     write_dia,
     write_dimr_config,
@@ -37,6 +38,7 @@ from fm_files import (
     write_smt_yml,
     write_substance,
 )
+from his_files import write_his
 from matlab_script import write_matlab_script
 from measurements import write_catalogue, write_rasters, write_smb_mat, write_vakken
 from mesh import Centreline, Mesh, make_centreline, make_mesh, partition_subset
@@ -373,6 +375,11 @@ def write_readme(
             else ""
         ),
         (
+            "| `simulations/fm_1d` | plain FM 1D network: `MAIN_UP` and "
+            "`MAIN_DOWN` meet at a junction with side channel `DIST_A`; "
+            "map output in `output_1d/` with 40 times |"
+        ),
+        (
             "| `inputs/rkm` | river-km files, fixed format "
             "(`MA` = Maas, `SY` = generic, `WA` = Rijntakken) |"
         ),
@@ -473,6 +480,8 @@ def generate(
             partitioned=False,
             output_dir="single_output",
         )
+        single = sims / "fm_single" / "single_output"
+        write_his(single / "dflowfm_map.nc", single / "dflowfm_his.nc", cl)
         write_plain_fm(
             sims / "fm_3d",
             p,
@@ -484,6 +493,8 @@ def generate(
             three_dimensional=True,
         )
         print("  plain FM variants")
+    write_plain_fm_1d(out / "simulations" / "fm_1d", p, cl, p.simulations[0], plain_run)
+    print("  plain FM 1D (branches with a junction)")
 
     inputs = out / "inputs"
     write_rkm_files(inputs / "rkm", p, cl)

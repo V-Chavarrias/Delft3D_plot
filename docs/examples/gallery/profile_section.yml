@@ -1,0 +1,20 @@
+# Vertical section of velocity magnitude across the channel
+# Layered values along a cross-section through the middle bend, drawn as distance against elevation. This example uses the 3D case, because only layered output has a section.
+
+simulations:
+  # Path relative to the folder where d3dplot runs (the repository root).
+  - path: data_local/synthetic_gallery/simulations/fm_3d
+    label: fm3d
+
+language: en
+
+analyses:
+  - analysis: profile
+    variables: [velocity_magnitude]
+    lines:
+      - name: cross_section
+        coordinates: [[179390, 334692], [179990, 334692]]
+    views: [section]
+    vertical: all
+    times:
+      at: [1, Inf]
