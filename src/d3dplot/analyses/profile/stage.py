@@ -40,7 +40,7 @@ from d3dplot.config.selections import (
 from d3dplot.config.selections import VerticalSelection as VerticalConfig
 from d3dplot.execution.cache import CacheFingerprintReadError, read_cache_fingerprints
 from d3dplot.paths import resolve_path_preserving_drive
-from d3dplot.plotting.colormaps import resolve_colormap
+from d3dplot.plotting.colormaps import resolve_colormap, uses_symmetric_limits
 from d3dplot.plotting.figure_names import (
     axis_label,
     comparison_label_kind,
@@ -732,6 +732,7 @@ class _ProfileRun:
                     limits=colour_limits,
                     y_limits=y_limits,
                     grid=True,
+                    symmetric=uses_symmetric_limits(comparison),
                 )
                 self._section_views[key] = view
             else:

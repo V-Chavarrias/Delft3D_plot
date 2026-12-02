@@ -32,6 +32,7 @@ class SpaceTimeView:
     mesh: QuadMesh
     x_edges: _Array
     y_edges: _Array
+    symmetric: bool = False
 
     @classmethod
     def create(
@@ -47,6 +48,7 @@ class SpaceTimeView:
         y_label: str,
         title: str,
         limits: tuple[float | None, float | None] | None = None,
+        symmetric: bool = False,
     ) -> SpaceTimeView:
         x_values, y_values, data = _validated_data(km_edges, time_edges, values)
         figure = plt.figure()
@@ -63,9 +65,9 @@ class SpaceTimeView:
         axes.set_xlabel(x_label)
         axes.set_ylabel(y_label)
         axes.set_title(title)
-        mesh.set_clim(*_resolved_limits(data, limits))
+        mesh.set_clim(*_resolved_limits(data, limits, symmetric=symmetric))
         figure.tight_layout()
-        return cls(figure, axes, colorbar, mesh, x_values, y_values)
+        return cls(figure, axes, colorbar, mesh, x_values, y_values, symmetric)
 
     def update(
         self,
@@ -83,7 +85,7 @@ class SpaceTimeView:
                 f"received {data.shape}."
             )
         self.mesh.set_array(np.ma.masked_invalid(data).ravel())
-        self.mesh.set_clim(*_resolved_limits(data, limits))
+        self.mesh.set_clim(*_resolved_limits(data, limits, symmetric=self.symmetric))
         if title is not None:
             self.axes.set_title(title)
 
@@ -117,9 +119,14 @@ def _validated_data(
 def _resolved_limits(
     values: _Array,
     limits: tuple[float | None, float | None] | None,
+    *,
+    symmetric: bool = False,
 ) -> tuple[float, float]:
     finite = values[np.isfinite(values)]
-    if limits is None:
+    if symmetric and (limits is None or limits == (None, None)) and finite.size:
+        bound = float(np.max(np.abs(finite)))
+        low, high = -bound, bound
+    elif limits is None:
         if finite.size == 0:
             return 0.0, 1.0
         low = float(np.min(finite))

@@ -39,7 +39,7 @@ from d3dplot.measurements.map2d import (
     prepare_map_measurement,
     scale_map_measurement,
 )
-from d3dplot.plotting.colormaps import resolve_colormap
+from d3dplot.plotting.colormaps import resolve_colormap, uses_symmetric_limits
 from d3dplot.plotting.figure_names import (
     comparison_label_kind,
     difference_subject,
@@ -716,6 +716,7 @@ def plot_map2d_group(
                             diagnostic=report,
                             measurement_panel=show_measurements,
                             velocity_scale=velocity_scale,
+                            symmetric=uses_symmetric_limits(comparison),
                         )
                     view.update(map_values, limits=limits)
                     if velocity_components is not None:

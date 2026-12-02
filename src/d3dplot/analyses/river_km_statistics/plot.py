@@ -47,7 +47,7 @@ from d3dplot.config.project import ProjectConfig, SimulationConfig
 from d3dplot.config.selections import LayersSelection
 from d3dplot.execution.cache import decide_cache, read_cache_fingerprints
 from d3dplot.labels import label
-from d3dplot.plotting.colormaps import resolve_colormap
+from d3dplot.plotting.colormaps import resolve_colormap, uses_symmetric_limits
 from d3dplot.plotting.figure_names import difference_subject, figure_file_path
 from d3dplot.plotting.finalize import (
     FigureContext,
@@ -3718,8 +3718,8 @@ def _plot_space_time(
             ).text,
             title=title,
             limits=_map_limits(analysis, variable),
+            symmetric=uses_symmetric_limits(comparison),
         )
-        view.axes.yaxis.set_major_formatter(mdates.DateFormatter("%Y-%m-%d", tz=UTC))
         view.figure.tight_layout()
         context = FigureContext(
             analysis="river_km_statistics",

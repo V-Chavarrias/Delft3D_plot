@@ -38,6 +38,7 @@ class SectionView:
     x_start: _Array
     x_stop: _Array
     layers: int
+    symmetric: bool = False
 
     @classmethod
     def create(
@@ -55,6 +56,7 @@ class SectionView:
         limits: tuple[float | None, float | None] | None = None,
         y_limits: tuple[float | None, float | None] | None = None,
         grid: bool = False,
+        symmetric: bool = False,
     ) -> SectionView:
         starts, stops, edges, data = _validated(x_start, x_stop, interfaces, values)
         figure = plt.figure()
@@ -75,7 +77,7 @@ class SectionView:
         if grid:
             axes.grid(True, which="major")
             axes.set_axisbelow(True)
-        collection.set_clim(*_resolved_limits(data, limits))
+        collection.set_clim(*_resolved_limits(data, limits, symmetric=symmetric))
         figure.tight_layout()
         return cls(
             figure,
@@ -85,6 +87,7 @@ class SectionView:
             starts,
             stops,
             edges.shape[1] - 1,
+            symmetric,
         )
 
     def update(
@@ -102,7 +105,9 @@ class SectionView:
         )
         self.collection.set_verts(_polygons(self.x_start, self.x_stop, edges))
         self.collection.set_array(np.ma.masked_invalid(data).ravel())
-        self.collection.set_clim(*_resolved_limits(data, limits))
+        self.collection.set_clim(
+            *_resolved_limits(data, limits, symmetric=self.symmetric)
+        )
         self.axes.set_ylim(*_axis_range(edges, y_limits))
         if title is not None:
             self.axes.set_title(title)

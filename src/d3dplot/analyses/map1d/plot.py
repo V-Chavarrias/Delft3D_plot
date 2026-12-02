@@ -155,6 +155,7 @@ def create_space_time_view(
     y_label: str = "Time",
     limits: tuple[float | None, float | None] | None = None,
     x_values: np.ndarray | None = None,
+    symmetric: bool = False,
 ) -> SpaceTimeView:
     """Create a reusable distance-by-time colour view."""
     data = _time_by_coordinate(values, chain)
@@ -177,6 +178,7 @@ def create_space_time_view(
         y_label=y_label,
         title=title,
         limits=limits,
+        symmetric=symmetric,
     )
     locator = mdates.AutoDateLocator()  # type: ignore[no-untyped-call]
     view.axes.yaxis.set_major_locator(locator)
@@ -199,6 +201,7 @@ def create_section_view(
     limits: tuple[float | None, float | None] | None = None,
     y_limits: tuple[float | None, float | None] | None = None,
     x_values: np.ndarray | None = None,
+    symmetric: bool = False,
 ) -> SectionView:
     """Create a reusable distance-by-elevation view of bed-layer values."""
     x_edges = _centre_edges(chain.offsets_m if x_values is None else x_values)
@@ -215,6 +218,7 @@ def create_section_view(
         limits=limits,
         y_limits=y_limits,
         grid=True,
+        symmetric=symmetric,
     )
     return view
 

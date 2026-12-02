@@ -58,6 +58,7 @@ class MapView:
     n_faces: int
     velocity: Quiver | None = None
     diagnostic: Callable[[str], None] | None = None
+    symmetric: bool = False
 
     @classmethod
     def create(
@@ -77,6 +78,7 @@ class MapView:
         measurement_panel: bool = False,
         velocity_scale: float | None = None,
         diagnostic: Callable[[str], None] | None = None,
+        symmetric: bool = False,
     ) -> MapView:
         if window.faces.size == 0:
             raise MapViewError(f"Extent {window.name!r} contains no visible faces.")
@@ -220,6 +222,7 @@ class MapView:
             n_faces=grid.n_face,
             velocity=velocity,
             diagnostic=diagnostic,
+            symmetric=symmetric,
         )
         view.update(values, limits=initial_limits)
         return view
@@ -276,7 +279,10 @@ class MapView:
                 self.measurement_artist.set_extent(image_extent)
             self.measurement_artist.set_clim(
                 *_resolved_limits(
-                    measurement.values, limits, diagnostic=self.diagnostic
+                    measurement.values,
+                    limits,
+                    diagnostic=self.diagnostic,
+                    symmetric=self.symmetric,
                 )
             )
         elif kind == "polygons":
@@ -293,7 +299,9 @@ class MapView:
                 self.measurement_artist.set_verts(polygons)
             self.measurement_artist.set_array(values)
             self.measurement_artist.set_clim(
-                *_resolved_limits(values, limits, diagnostic=self.diagnostic)
+                *_resolved_limits(
+                    values, limits, diagnostic=self.diagnostic, symmetric=self.symmetric
+                )
             )
         else:
             raise MapViewError(f"Unknown measurement render kind {kind!r}.")
@@ -321,7 +329,10 @@ class MapView:
                 raise MapViewError("Raster render mode has an invalid image artist.")
             self.mappable.set_data(image_values)
         lower, upper = _resolved_limits(
-            face_values[self.visible_faces], limits, diagnostic=self.diagnostic
+            face_values[self.visible_faces],
+            limits,
+            diagnostic=self.diagnostic,
+            symmetric=self.symmetric,
         )
         self.mappable.set_clim(lower, upper)
         if title is not None:
@@ -478,8 +489,15 @@ def _resolved_limits(
     limits: tuple[float | None, float | None] | None,
     *,
     diagnostic: Callable[[str], None] | None = None,
+    symmetric: bool = False,
 ) -> tuple[float, float]:
-    if limits is None or limits == (None, None):
+    if symmetric and (limits is None or limits == (None, None)):
+        finite = values[np.isfinite(values)]
+        if finite.size == 0:
+            return 0.0, 1.0
+        bound = float(np.max(np.abs(finite)))
+        lower, upper = -bound, bound
+    elif limits is None or limits == (None, None):
         finite = values[np.isfinite(values)]
         if finite.size == 0:
             return 0.0, 1.0

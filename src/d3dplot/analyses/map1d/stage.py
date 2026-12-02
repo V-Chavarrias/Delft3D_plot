@@ -53,7 +53,7 @@ from d3dplot.analyses.river_km_statistics.measurements import (
 from d3dplot.config.figure import FigureConfig
 from d3dplot.config.project import ProjectConfig, SimulationConfig
 from d3dplot.model_input import read_model_input
-from d3dplot.plotting.colormaps import resolve_colormap
+from d3dplot.plotting.colormaps import resolve_colormap, uses_symmetric_limits
 from d3dplot.plotting.figure_names import (
     axis_label,
     comparison_label_kind,
@@ -729,6 +729,7 @@ def _render_map1d_views(
                 x_label=x_label,
                 limits=y_limits,
                 x_values=x_values,
+                symmetric=uses_symmetric_limits(comparison),
             )
             _finalize(
                 space_time_view.figure,
@@ -896,6 +897,7 @@ def _render_section_views(
                         limits=colour_limits,
                         y_limits=y_limits,
                         x_values=x_values,
+                        symmetric=uses_symmetric_limits(comparison),
                     )
                     views[row] = view
                 else:

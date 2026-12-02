@@ -13,7 +13,7 @@ from matplotlib import dates as mdates
 from matplotlib.figure import Figure
 
 from d3dplot.config.figure import FigureConfig, MapViewConfig
-from d3dplot.plotting.colormaps import resolve_colormap
+from d3dplot.plotting.colormaps import resolve_colormap, uses_symmetric_limits
 from d3dplot.plotting.views.extents import ExtentWindow, valid_face_nodes
 from d3dplot.plotting.views.line import LineView
 from d3dplot.plotting.views.map import MapView, _resolved_limits
@@ -83,6 +83,27 @@ def test_map_one_sided_limits_preserve_configured_bound(
 
     assert resolved[0] < resolved[1]
     assert resolved[bound_index] == bound
+
+
+def test_symmetric_limits_centre_automatic_bounds_on_zero() -> None:
+    values = np.array([-2.0, 0.5, np.nan, 1.0])
+
+    assert _resolved_limits(values, None, symmetric=True) == (-2.0, 2.0)
+    assert _resolved_limits(values, (None, None), symmetric=True) == (-2.0, 2.0)
+    assert _resolved_limits(values, None) == (-2.0, 1.0)
+    assert _resolved_limits(values, (-1.5, None), symmetric=True) == (-1.5, 1.0)
+    assert _resolved_limits(values, (None, 5.0), symmetric=True) == (-2.0, 5.0)
+
+
+def test_symmetric_limits_apply_to_difference_comparisons_only() -> None:
+    for comparison in (
+        "difference_time",
+        "difference_simulation",
+        "difference_simulation_time",
+        "difference_simulation_relative",
+    ):
+        assert uses_symmetric_limits(comparison)
+    assert not uses_symmetric_limits("value")
 
 
 def test_face_connectivity_masks_normalized_and_declared_padding() -> None:

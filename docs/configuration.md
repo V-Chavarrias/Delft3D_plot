@@ -97,6 +97,11 @@ fields explicitly set there. Automatic map colour limits use only the faces
 visible in each extent. For a one-sided limit such as `[5, null]`, if all
 visible values fall below the configured bound, the automatic bound is extended
 slightly beyond it; the adjustment is recorded in the diagnostic log.
+For difference comparisons (`difference_time`, `difference_simulation`,
+`difference_simulation_time` and `difference_simulation_relative`), automatic
+colour limits are symmetric around zero: `[-m, m]` with `m` the largest absolute
+finite value. A limit that is set explicitly is used as given; a bound set on
+one side only keeps its data-derived other side.
 
 Set `movie: {total_duration_s: 40}` on a `map2d` analysis to write one MP4 for each
 subject, variable, comparison, extent, and colour-limit set, lasting 40 s in total.

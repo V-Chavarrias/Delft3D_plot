@@ -19,6 +19,11 @@ def default_colormap(comparison: str) -> str:
     return VALUE_COLORMAP
 
 
+def uses_symmetric_limits(comparison: str) -> bool:
+    """Return True when automatic colour limits of a comparison are centred on zero."""
+    return comparison.startswith("difference_")
+
+
 def resolve_colormap(
     comparison: str,
     configured: str | Mapping[str, str] | None = None,
