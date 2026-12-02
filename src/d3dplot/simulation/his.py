@@ -48,16 +48,47 @@ D3D4_VARIABLES: tuple[str, ...] = (
     "velocity_magnitude",
 )
 _SURFACE_VARIABLES = frozenset({"water_level", "water_depth", "bed_level"})
-# Structure kind -> (name variable, {structure variable: data variable}).
-STRUCTURE_KINDS: dict[str, tuple[str, dict[str, str]]] = {
+STATION_KIND = "station"
+# Non-station location kind -> (name variable, {variable: FM HIS data variable}).
+LOCATION_KINDS: dict[str, tuple[str, dict[str, str]]] = {
     "general_structure": (
         "general_structure_name",
         {
             "crest_level": "general_structure_crest_level",
             "gate_height": "general_structure_gate_height",
+            "discharge": "general_structure_discharge",
         },
     ),
-    "weir": ("weirgen_name", {"crest_level": "weirgen_crest_level"}),
+    "weir": (
+        "weirgen_name",
+        {
+            "crest_level": "weirgen_crest_level",
+            "discharge": "weirgen_discharge",
+        },
+    ),
+    "gategen": (
+        "gategen_name",
+        {
+            "crest_level": "gategen_crest_level",
+            "flow_through_height": "gategen_flow_through_height",
+            "discharge": "gategen_discharge",
+        },
+    ),
+    "cross_section": (
+        "cross_section_name",
+        {
+            "discharge": "cross_section_discharge",
+            "area": "cross_section_area",
+            "velocity": "cross_section_velocity",
+        },
+    ),
+    "lateral": (
+        "lateral_name",
+        {
+            "prescribed_discharge": "lateral_prescribed_discharge_average",
+            "realized_discharge": "lateral_realized_discharge_average",
+        },
+    ),
 }
 
 
@@ -184,28 +215,42 @@ def resolve_station(names: Sequence[str], station: int | str) -> int:
 
 
 @dataclass(frozen=True, slots=True)
-class HisStructure:
-    """A hydraulic structure of an FM HIS file: its kind and zero-based index in it."""
+class HisLocation:
+    """A station, structure, cross-section or lateral of a HIS file.
+
+    ``index`` is zero-based within its kind.
+    """
 
     name: str
     kind: str
     index: int
 
     @property
-    def variables(self) -> tuple[str, ...]:
-        """The variables stored for this kind of structure."""
-        return tuple(STRUCTURE_KINDS[self.kind][1])
+    def is_station(self) -> bool:
+        return self.kind == STATION_KIND
 
 
-def resolve_structure(structures: Sequence[HisStructure], name: str) -> HisStructure:
-    """Return the structure with an exact name; the name must be unique in the file."""
-    matches = [structure for structure in structures if structure.name == name]
+def resolve_location(
+    locations: Sequence[HisLocation], selector: int | str
+) -> HisLocation:
+    """Return a location by a 1-based station index or by an exact name.
+
+    Names must be unique across all location kinds in the file.
+    """
+    if isinstance(selector, bool):
+        raise HisError(
+            "V-HIS-001", f"Location must be an index or a name, not {selector!r}."
+        )
+    if isinstance(selector, int):
+        stations = [location for location in locations if location.is_station]
+        return stations[resolve_station([s.name for s in stations], selector)]
+    matches = [location for location in locations if location.name == selector]
     if len(matches) == 1:
         return matches[0]
     if not matches:
-        raise HisError("V-HIS-001", f"Structure {name!r} is not in the HIS file.")
+        raise HisError("V-HIS-001", f"Location {selector!r} is not in the HIS file.")
     raise HisError(
-        "V-HIS-001", f"Structure name {name!r} is not unique in the HIS file."
+        "V-HIS-001", f"Location name {selector!r} is not unique in the HIS file."
     )
 
 
@@ -226,6 +271,7 @@ class HisReader(ABC):
     """
 
     station_names: tuple[str, ...]
+    station_variables: tuple[str, ...]
     zone: timezone
 
     @abstractmethod
@@ -244,16 +290,30 @@ class HisReader(ABC):
     def close(self) -> None:
         """Release the file."""
 
-    def structures(self) -> tuple[HisStructure, ...]:
-        """Return the hydraulic structures in the file; trih files have none."""
+    def locations(self) -> tuple[HisLocation, ...]:
+        """Return all stations, then the structures, cross-sections and laterals."""
+        stations = tuple(
+            HisLocation(name, STATION_KIND, index)
+            for index, name in enumerate(self.station_names)
+        )
+        return (*stations, *self.other_locations())
+
+    def other_locations(self) -> tuple[HisLocation, ...]:
+        """Return the non-station locations; trih files have none."""
         return ()
 
-    def read_structure(self, structure: HisStructure, variable: str) -> HisSeries:
-        """Read one variable of a structure; only FM HIS files store structures."""
+    def variables(self, location: HisLocation) -> tuple[str, ...]:
+        """Return the variables that a location of this file can have."""
+        if location.is_station:
+            return self.station_variables
+        return tuple(LOCATION_KINDS[location.kind][1])
+
+    def read_location(self, location: HisLocation, variable: str) -> HisSeries:
+        """Read one variable of a non-station location."""
         raise HisError(
             "V-HIS-002",
-            f"Structure {structure.name!r} is not available in this HIS file; "
-            "structures need a Flow FM HIS file.",
+            f"{location.name!r} is not available in this HIS file; structures, "
+            "cross-sections and laterals need a Flow FM HIS file.",
         )
 
     def __enter__(self) -> HisReader:
@@ -287,6 +347,7 @@ class FmHisReader(HisReader):
                 )
             names_variable.set_auto_chartostring(True)
             self.station_names = _name_strings(names_variable[:])
+            self.station_variables = (*FM_VARIABLES, "velocity_magnitude")
             self._time = self._times()
         except Exception:
             self._dataset.close()
@@ -324,33 +385,38 @@ class FmHisReader(HisReader):
             self._coordinate("station_y_coordinate", station),
         )
 
-    def structures(self) -> tuple[HisStructure, ...]:
-        found: list[HisStructure] = []
-        for kind, (name_variable, _) in STRUCTURE_KINDS.items():
+    def other_locations(self) -> tuple[HisLocation, ...]:
+        found: list[HisLocation] = []
+        for kind, (name_variable, _) in LOCATION_KINDS.items():
             names = self._dataset.variables.get(name_variable)
             if names is None:
                 continue
             names.set_auto_chartostring(True)
             found.extend(
-                HisStructure(name, kind, index)
+                HisLocation(name, kind, index)
                 for index, name in enumerate(_name_strings(names[:]))
             )
         return tuple(found)
 
-    def read_structure(self, structure: HisStructure, variable: str) -> HisSeries:
-        if variable not in structure.variables:
+    def read_location(self, location: HisLocation, variable: str) -> HisSeries:
+        if location.is_station:
+            raise HisError(
+                "V-HIS-002", f"{location.name!r} is a station; use read() instead."
+            )
+        available = self.variables(location)
+        if variable not in available:
             raise HisError(
                 "V-HIS-002",
-                f"Structure {structure.name!r} has no variable {variable!r}; "
-                f"available: {list(structure.variables)}.",
+                f"{location.name!r} has no variable {variable!r}; "
+                f"available: {list(available)}.",
             )
-        name = STRUCTURE_KINDS[structure.kind][1][variable]
+        name = LOCATION_KINDS[location.kind][1][variable]
         raw = self._dataset.variables.get(name)
-        if raw is None or raw.ndim != 2 or raw.shape[1] <= structure.index:
+        if raw is None or raw.ndim != 2 or raw.shape[1] <= location.index:
             raise HisError(
-                "V-HIS-005", f"FM HIS file has no structure values in {name!r}."
+                "V-HIS-005", f"FM HIS file has no location values in {name!r}."
             )
-        return HisSeries(self._time, _float_values(raw[:, structure.index]))
+        return HisSeries(self._time, _float_values(raw[:, location.index]))
 
     def _coordinate(self, name: str, station: int) -> float:
         raw = self._dataset.variables.get(name)
@@ -438,6 +504,7 @@ class TrihHisReader(HisReader):
                 if self._lstci > 0
                 else ()
             )
+            self.station_variables = (*D3D4_VARIABLES, *self._constituents)
             self._records = int(self._nefis.group_shape(_INFO_GROUP)[0])
             self._time = self._trih_times()
         except Exception:

@@ -46,6 +46,11 @@ salt_time,salt,zout,sal,M/T
 chloride_time,chloride,chloride,cloro,M/T
 chloride_density,chloride,chloride,cloro,M/L2
 cumulative_discharge,cumulative discharge,cumulatieve afvoer,caudal acumulado,L3/T
+area,cross-sectional area,oppervlakte,área de la sección,L2
+velocity,velocity,snelheid,velocidad,L/T
+flow_through_height,flow-through height,doorstroomhoogte,altura de paso del flujo,L
+prescribed_discharge,prescribed discharge,opgelegde afvoer,caudal prescrito,L3/T
+realized_discharge,realized discharge,gerealiseerde afvoer,caudal realizado,L3/T
 specific_discharge,specific discharge,specifieke afvoer,caudal específico,L2/T
 x_specific_discharge,x-specific discharge,x-specifieke afvoer,caudal específico x,L2/T
 y_specific_discharge,y-specific discharge,y-specifieke afvoer,caudal específico y,L2/T

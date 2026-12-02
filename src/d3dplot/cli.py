@@ -2138,7 +2138,8 @@ def _starter_config(
                 }
             ]
         elif name == "his":
-            analysis["stations"] = [1]
+            analysis["locations"] = [1]
+            analysis["variables"] = ["water_level"]
         analyses.append(analysis)
     return ProjectConfig.model_validate(
         {"simulations": simulations, "analyses": analyses}

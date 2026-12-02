@@ -12,12 +12,12 @@ analyses:
   - analysis: his
     variables: [water_level]
     # Station names as written in the HIS file.
-    stations: [ST_BEND_LEFT]
+    locations: [ST_BEND_LEFT]
     views: [line]
     comparisons: [value]
   - analysis: his
     variables: [water_level, velocity_magnitude]
-    stations: [ST_UPSTREAM, ST_BEND_LEFT, ST_DOWNSTREAM]
+    locations: [ST_UPSTREAM, ST_BEND_LEFT, ST_DOWNSTREAM]
     views: [all_stations, x_t]
     comparisons: [value]
     # The x_t view places each station at its nearest river km.

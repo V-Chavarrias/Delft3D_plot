@@ -49,18 +49,18 @@ from d3dplot.river_km.file import (
 )
 from d3dplot.river_km.geometry import RiverKmGeometryError, centres_to_edges
 from d3dplot.simulation.his import (
-    STRUCTURE_KINDS,
+    LOCATION_KINDS,
+    STATION_KIND,
     FmHisFile,
     HisError,
+    HisLocation,
     HisReader,
     HisSeries,
-    HisStructure,
     TrihHisFile,
     check_layer,
     locate_his_file,
     open_his_reader,
-    resolve_station,
-    resolve_structure,
+    resolve_location,
 )
 from d3dplot.simulation.time_utils import figure_timezone, offset_text
 from d3dplot.store import (
@@ -83,6 +83,15 @@ _UNSAFE_FILE_CHARACTERS = re.compile(r"[^\w.-]+")
 _LINEWIDTH = 1.0
 _RAW_LINEWIDTH = 0.5
 _MEASURED_COLOUR = "black"
+_STATION_VIEWS = frozenset({"all_stations", "convergence", "x_t"})
+# Non-station kind -> figure and cache folder. Stations sit at the top level.
+_LOCATION_GROUPS: dict[str, str] = {
+    "general_structure": "structures",
+    "weir": "structures",
+    "gategen": "structures",
+    "cross_section": "cross_sections",
+    "lateral": "laterals",
+}
 
 
 class HisStageError(ValueError):
@@ -113,6 +122,7 @@ class _Run:
 class _Series:
     simulation: SimulationConfig
     variable: str
+    # The name of any location: a station, structure, cross-section or lateral.
     station_name: str
     time_seconds: np.ndarray
     values: np.ndarray
@@ -120,7 +130,7 @@ class _Series:
     layer: int
     layered: bool
     position: tuple[float, float] | None = None
-    kind: str = "station"
+    kind: str = STATION_KIND
 
 
 @dataclass(frozen=True, slots=True)
@@ -313,153 +323,111 @@ def _collect_series(
             fingerprint_model_output(path) for path in _input_paths(his_file)
         ]
         with open_his_reader(his_file) as reader:
-            for station in analysis.stations:
-                index = resolve_station(reader.station_names, station)
-                station_name = reader.station_names[index]
+            simulation_series: list[_Series] = []
+            for location, variable in _selected_pairs(
+                analysis, reader, simulation, run
+            ):
                 position = (
-                    _station_position(reader, index)
-                    if "x_t" in analysis.views
+                    _station_position(reader, location.index)
+                    if location.is_station and "x_t" in analysis.views
                     else None
                 )
-                for variable in analysis.variables:
-                    count, layers = _layers(analysis, reader, variable)
-                    for layer in layers:
-                        series.append(
-                            _series_for(
-                                layout=layout,
-                                guard=guard,
-                                simulation=simulation,
-                                reader=reader,
-                                index=index,
-                                station_name=station_name,
-                                variable=variable,
-                                layer=layer,
-                                layered=count > 1,
-                                input_fingerprints=input_fingerprints,
-                                policy=policy,
-                                run=run,
-                                position=position,
-                            )
-                        )
-            if analysis.structures:
-                series.extend(
-                    _structure_series(
-                        analysis=analysis,
-                        reader=reader,
-                        simulation=simulation,
-                        layout=layout,
-                        guard=guard,
-                        input_fingerprints=input_fingerprints,
-                        policy=policy,
-                        run=run,
-                    )
+                count, layers = (
+                    _layers(analysis, reader, variable)
+                    if location.is_station
+                    else (1, [1])
                 )
+                for layer in layers:
+                    simulation_series.append(
+                        _series_for(
+                            layout=layout,
+                            guard=guard,
+                            simulation=simulation,
+                            reader=reader,
+                            location=location,
+                            variable=variable,
+                            layer=layer,
+                            layered=count > 1,
+                            input_fingerprints=input_fingerprints,
+                            policy=policy,
+                            run=run,
+                            position=position,
+                        )
+                    )
+            _check_station_views(analysis, simulation, simulation_series, run)
+            series.extend(simulation_series)
     return series
 
 
-def _structure_series(
-    *,
+def _selected_pairs(
     analysis: HisConfig,
     reader: HisReader,
     simulation: SimulationConfig,
-    layout: OutputLayout,
-    guard: OutputWriteGuard,
-    input_fingerprints: list[str],
-    policy: str,
     run: _Run,
-) -> list[_Series]:
-    available = reader.structures()
-    if analysis.structures == "all":
-        chosen = list(available)
-        if not chosen:
-            run.messages.append(
-                f"HIS structures skipped for {simulation.label}: the HIS file has no "
-                "structures."
-            )
-            return []
-    else:
+) -> list[tuple[HisLocation, str]]:
+    """Return the (location, variable) pairs to read from one HIS file.
+
+    Explicit selectors must name a location that has every requested variable.
+    With ``all``, pairs that a location does not have are skipped and counted in
+    the run messages. Non-station locations are only selected with the ``line``
+    view, because only that view plots them.
+    """
+    explicit = analysis.locations != "all"
+    all_locations = reader.locations()
+    if explicit:
         try:
-            chosen = [
-                resolve_structure(available, name) for name in analysis.structures
+            locations = [
+                resolve_location(all_locations, selector)
+                for selector in analysis.locations
             ]
         except HisError as error:
             raise HisStageError(str(error)) from error
-    return [
-        _structure_series_for(
-            layout=layout,
-            guard=guard,
-            simulation=simulation,
-            reader=reader,
-            structure=structure,
-            variable=variable,
-            input_fingerprints=input_fingerprints,
-            policy=policy,
-            run=run,
+    else:
+        locations = [
+            location
+            for location in all_locations
+            if location.is_station or "line" in analysis.views
+        ]
+    pairs: list[tuple[HisLocation, str]] = []
+    skipped = 0
+    for location in locations:
+        if not location.is_station and "line" not in analysis.views:
+            raise HisStageError(
+                f"HIS location {location.name!r} needs the 'line' view."
+            )
+        available = reader.variables(location)
+        for variable in analysis.variables:
+            if variable in available:
+                pairs.append((location, variable))
+            elif explicit:
+                raise HisStageError(
+                    f"HIS location {location.name!r} of {simulation.label!r} has no "
+                    f"variable {variable!r}; available: {list(available)}."
+                )
+            else:
+                skipped += 1
+    if skipped:
+        run.messages.append(
+            f"HIS skipped {skipped} location/variable pair(s) for "
+            f"{simulation.label!r}: the variable is not in the location."
         )
-        for structure in chosen
-        for variable in structure.variables
-    ]
+    return pairs
 
 
-def _structure_series_for(
-    *,
-    layout: OutputLayout,
-    guard: OutputWriteGuard,
+def _check_station_views(
+    analysis: HisConfig,
     simulation: SimulationConfig,
-    reader: HisReader,
-    structure: HisStructure,
-    variable: str,
-    input_fingerprints: list[str],
-    policy: str,
+    series: list[_Series],
     run: _Run,
-) -> _Series:
-    parameters: dict[str, object] = {
-        "structure": structure.name,
-        "structure_kind": structure.kind,
-        "structure_index": structure.index + 1,
-        "variable": variable,
-    }
-    cache_path = build_quantity_output_path(
-        layout,
-        OutputArea.CACHE_DATA,
-        variable,
-        prefix=("his", "structures"),
-        suffix=(),
-        filename=(
-            f"{structure.kind}_{structure.index + 1:05d}_"
-            f"{_UNSAFE_FILE_CHARACTERS.sub('_', structure.name)}.nc"
-        ),
-    )
-    fingerprint = fingerprint_artifact(
-        kind="his",
-        schema_version=CACHE_SCHEMA_VERSION,
-        tool_version=__version__,
-        algorithm_version=_ALGORITHM_VERSION,
-        parameters=parameters,
-        inputs=input_fingerprints,
-    )
-    times, values = _cached_or_read(
-        cache_path=cache_path,
-        fingerprint=fingerprint,
-        guard=guard,
-        policy=policy,
-        run=run,
-        subject=f"{variable}/{structure.name} for {simulation.label}",
-        name=structure.name,
-        variable=variable,
-        read=lambda: reader.read_structure(structure, variable),
-    )
-    return _Series(
-        simulation=simulation,
-        variable=variable,
-        station_name=structure.name,
-        time_seconds=times,
-        values=values,
-        fingerprint=fingerprint,
-        layer=1,
-        layered=False,
-        kind="structure",
-    )
+) -> None:
+    if not any(view in _STATION_VIEWS for view in analysis.views):
+        return
+    if any(item.kind == STATION_KIND for item in series):
+        return
+    message = f"HIS station views have no stations to plot for {simulation.label!r}."
+    if analysis.locations != "all":
+        raise HisStageError(message)
+    run.messages.append(message)
 
 
 def _station_position(reader: HisReader, index: int) -> tuple[float, float]:
@@ -497,8 +465,7 @@ def _series_for(
     guard: OutputWriteGuard,
     simulation: SimulationConfig,
     reader: HisReader,
-    index: int,
-    station_name: str,
+    location: HisLocation,
     variable: str,
     layer: int,
     layered: bool,
@@ -510,24 +477,34 @@ def _series_for(
     # The one-based index keeps names that sanitise to the same text apart.
     # Only layered variables carry the layer in the cache name and parameters, so
     # single-layer caches written before layers were supported stay valid.
+    name = location.name
+    safe_name = _UNSAFE_FILE_CHARACTERS.sub("_", name)
     layer_text = f"_l{layer:03d}" if layered else ""
-    parameters: dict[str, object] = {
-        "station": station_name,
-        "station_index": index + 1,
-        "variable": variable,
-    }
+    if location.is_station:
+        identity: dict[str, object] = {
+            "station": name,
+            "station_index": location.index + 1,
+        }
+        prefix: tuple[str, ...] = ("his",)
+        filename = f"{location.index + 1:05d}_{safe_name}{layer_text}.nc"
+    else:
+        identity = {
+            "location": name,
+            "location_kind": location.kind,
+            "location_index": location.index + 1,
+        }
+        prefix = ("his", _LOCATION_GROUPS[location.kind])
+        filename = f"{location.kind}_{location.index + 1:05d}_{safe_name}.nc"
+    parameters: dict[str, object] = {**identity, "variable": variable}
     if layered:
         parameters["layer"] = layer
     cache_path = build_quantity_output_path(
         layout,
         OutputArea.CACHE_DATA,
         variable,
-        prefix=("his",),
+        prefix=prefix,
         suffix=(),
-        filename=(
-            f"{index + 1:05d}_{_UNSAFE_FILE_CHARACTERS.sub('_', station_name)}"
-            f"{layer_text}.nc"
-        ),
+        filename=filename,
     )
     fingerprint = fingerprint_artifact(
         kind="his",
@@ -537,27 +514,29 @@ def _series_for(
         parameters=parameters,
         inputs=input_fingerprints,
     )
+    layer_subject = f" layer {layer}" if layered else ""
     times, values = _cached_or_read(
         cache_path=cache_path,
         fingerprint=fingerprint,
         guard=guard,
         policy=policy,
         run=run,
-        subject=f"{variable}/{station_name} layer {layer} for {simulation.label}",
-        name=station_name,
+        subject=f"{variable}/{name}{layer_subject} for {simulation.label}",
+        name=name,
         variable=variable,
-        read=lambda: _read_his_series(reader, index, variable, layer),
+        read=lambda: _read_his_series(reader, location, variable, layer),
     )
     return _Series(
         simulation=simulation,
         variable=variable,
-        station_name=station_name,
+        station_name=name,
         time_seconds=times,
         values=values,
         fingerprint=fingerprint,
         layer=layer,
         layered=layered,
         position=position,
+        kind=location.kind,
     )
 
 
@@ -599,11 +578,13 @@ def _cached_or_read(
 
 def _read_his_series(
     reader: HisReader,
-    index: int,
+    location: HisLocation,
     variable: str,
     layer: int,
 ) -> HisSeries:
-    return reader.read(variable, index, layer=layer)
+    if location.is_station:
+        return reader.read(variable, location.index, layer=layer)
+    return reader.read_location(location, variable)
 
 
 def _cache_arrays(series: HisSeries) -> tuple[np.ndarray, np.ndarray]:
@@ -673,7 +654,7 @@ def _plot(
             "HIS differences skipped: the reference simulation is not selected."
         )
     catalogue = _measurement_catalogue(project, analysis)
-    station_series = [item for item in series if item.kind == "station"]
+    station_series = [item for item in series if item.kind == STATION_KIND]
     if "all_stations" in analysis.views:
         _plot_all_stations(
             project,
@@ -719,6 +700,7 @@ def _plot(
         )
     if "line" not in analysis.views:
         return
+    _check_folder_names(series)
     groups: dict[tuple[str, str, str, int], list[_Series]] = {}
     for item in series:
         groups.setdefault(
@@ -726,8 +708,12 @@ def _plot(
         ).append(item)
     for (kind, variable, station_name, layer), members in groups.items():
         folder = quote(station_name, safe="-_.")
-        group_folders = [folder] if kind == "station" else ["structures", folder]
-        group_catalogue = catalogue if kind == "station" else None
+        if kind == STATION_KIND:
+            group_folders = [folder]
+            group_catalogue = catalogue
+        else:
+            group_folders = [_LOCATION_GROUPS[kind], folder]
+            group_catalogue = None
         layer_folders = _layer_folders(members[0])
         filtered = _filtered_members(analysis, members, run)
         if "value" in analysis.comparisons:
@@ -770,6 +756,28 @@ def _plot(
 
 def _layer_folders(item: _Series) -> list[str]:
     return [f"layer-{item.layer}"] if item.layered else []
+
+
+def _check_folder_names(series: list[_Series]) -> None:
+    """Reject two kinds of location that share a name in one figure folder.
+
+    Structures, weirs and cross-sections of one name would otherwise write their
+    figures to the same place.
+    """
+    kinds_by_folder: dict[tuple[str, str], set[str]] = {}
+    for item in series:
+        if item.kind == STATION_KIND:
+            continue
+        key = (_LOCATION_GROUPS[item.kind], item.station_name)
+        kinds_by_folder.setdefault(key, set()).add(item.kind)
+    for (group, name), kinds in kinds_by_folder.items():
+        if len(kinds) > 1:
+            raise HisStageError(
+                f"HIS locations named {name!r} have different kinds "
+                f"({', '.join(sorted(kinds))}) and would share the figure folder "
+                f"{group}/{name}. Rename them in the HIS file or select them by name "
+                "in separate analyses."
+            )
 
 
 def _measurement_catalogue(
@@ -953,7 +961,7 @@ def _plot_values(
         inputs=inputs,
     )
     folder = _comparison_folder("value", analysis, measured=measurement is not None)
-    title = f"{station_name}: {variable}"
+    title = station_name
     y_label = _y_label(project, variable, "value")
     # The same overlay goes into every selected simulation's folder.
     for simulation in selected:
@@ -1050,7 +1058,7 @@ def _plot_all_stations(
             run,
             path=path,
             lines=lines,
-            title=f"{simulation_label}: {variable}",
+            title=simulation_label,
             y_label=_y_label(project, variable, "value"),
             zone=zone,
             comparison="value",
@@ -1161,7 +1169,7 @@ def _plot_differences(
         run,
         path=path,
         lines=differences,
-        title=f"{station_name}: {variable} difference",
+        title=station_name,
         y_label=_y_label(project, variable, "difference_simulation"),
         zone=zone,
         comparison="difference_simulation",
@@ -1251,13 +1259,13 @@ def _figure_fingerprint(
     )
 
 
-_STRUCTURE_VARIABLES = frozenset(
-    name for _, mapping in STRUCTURE_KINDS.values() for name in mapping
+_LOCATION_VARIABLES = frozenset(
+    name for _, mapping in LOCATION_KINDS.values() for name in mapping
 )
 
 
 def _y_label(project: ProjectConfig, variable: str, comparison: str) -> str:
-    if variable in _STRUCTURE_VARIABLES:
+    if variable in _LOCATION_VARIABLES:
         label_key = variable
     else:
         try:
@@ -1432,7 +1440,8 @@ def _plot_convergence(
             figure_config=style,
             x_label="Station",
             y_label=f"Standard deviation: {_y_label(project, variable, 'value')}",
-            title=f"Convergence: {variable}",
+            title="Convergence",
+            show_legend=len(labels) > 1,
         )
         drawn: list[Line2D] = [
             artist for artist in view.artists if isinstance(artist, Line2D)
@@ -1442,7 +1451,6 @@ def _plot_convergence(
             artist.set_marker("o")
         view.axes.set_xticks(np.arange(1, len(names) + 1, dtype=np.float64))
         view.axes.set_xticklabels(names, rotation=45, ha="right")
-        view.axes.legend()
         view.figure.tight_layout()
         fingerprint = _figure_fingerprint(
             analysis,
@@ -1557,7 +1565,7 @@ def _plot_x_t(
             colorbar_label=_y_label(project, variable, "value"),
             x_label="River km",
             y_label="Time",
-            title=f"{simulation_label}: {variable}",
+            title=simulation_label,
         )
         locator = mdates.AutoDateLocator()  # type: ignore[no-untyped-call]
         view.axes.yaxis.set_major_locator(locator)
@@ -1663,6 +1671,7 @@ def _line_figure(
         x_label="Time",
         y_label=y_label,
         title=title,
+        show_legend=False,
         y_limits=y_limits,
     )
     locator = mdates.AutoDateLocator()  # type: ignore[no-untyped-call]
@@ -1685,7 +1694,8 @@ def _line_figure(
         if line.color is not None:
             artist.set_color(line.color)
         artist.set_linewidth(line.linewidth)
-    view.axes.legend()
+    if len(lines) > 1:
+        view.axes.legend()
     return view
 
 

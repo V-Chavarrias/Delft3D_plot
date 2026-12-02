@@ -45,38 +45,40 @@ class HisConfig(AnalysisConfigBase):
         default="his",
         description="Discriminator identifying the HIS analysis.",
     )
+    locations: Literal["all"] | list[StrictInt | str] = Field(
+        default_factory=list,
+        description=(
+            "Locations to plot: 'all', or a list of exact names or, for stations, "
+            "one-based indices. A location can be an observation station, a "
+            "structure, a cross-section or a lateral of a Flow FM HIS file. Names "
+            "must be unique across kinds."
+        ),
+    )
     variables: list[str] = Field(
         default_factory=list,
         description=(
-            "Station variables. Required with stations; structures plot their own "
-            "fixed variables (general_structure: crest_level and gate_height; weir: "
-            "crest_level)."
-        ),
-    )
-    stations: list[StrictInt | str] = Field(
-        default_factory=list,
-        description="Stations by one-based index or by exact name.",
-    )
-    structures: Literal["all"] | list[str] = Field(
-        default_factory=list,
-        description=(
-            "Hydraulic structures of a Flow FM HIS file by exact name, or 'all'. "
-            "Each structure gets a 'line' figure per variable, in structures/<name>/. "
-            "Trih files have no structures."
+            "Variables to plot for each location, for example water_level, "
+            "discharge, crest_level or gate_height. A named location without a "
+            "requested variable is an error; with 'all', the location is skipped "
+            "and the .dia file notes it. Stations: water_level, water_depth, "
+            "salinity, velocity_magnitude (FM); cross-sections: discharge, area, "
+            "velocity; structures: discharge and crest_level, plus gate_height "
+            "(general_structure) or flow_through_height (gategen); laterals: "
+            "prescribed_discharge, realized_discharge."
         ),
     )
     views: list[HisView] = Field(
         default=["line"],
         min_length=1,
         description=(
-            "HIS views to generate. 'line' draws one figure per station or structure, "
-            "variable and comparison, with one line per simulation. 'all_stations' "
-            "draws one figure per simulation and variable with one line per station. "
+            "HIS views to generate. 'line' draws one figure per location, variable "
+            "and comparison, with one line per simulation. 'all_stations' draws one "
+            "figure per simulation and variable with one line per station. "
             "'convergence' draws the standard deviation of each station's raw values "
             "over the last convergence_time, one line per simulation, in the "
             "reference simulation folder. 'x_t' draws a river-km by time colour "
-            "figure per simulation and variable, using river_km_file. Structures use "
-            "the 'line' view only."
+            "figure per simulation and variable, using river_km_file. Structures, "
+            "cross-sections and laterals use the 'line' view only."
         ),
     )
     vertical: Literal["all"] | LayersSelection = Field(
@@ -115,54 +117,44 @@ class HisConfig(AnalysisConfigBase):
         ),
     )
 
-    @field_validator("stations")
+    @field_validator("locations")
     @classmethod
-    def validate_stations(cls, value: list[StrictInt | str]) -> list[StrictInt | str]:
-        stations: list[StrictInt | str] = []
-        for station in value:
-            if isinstance(station, int):
-                if station < 1:
-                    raise ValueError("Station indices are one-based and at least 1.")
-                stations.append(station)
-            else:
-                name = station.strip()
-                if not name:
-                    raise ValueError("Station names must be non-empty.")
-                stations.append(name)
-        if len(set(stations)) != len(stations):
-            raise ValueError("Stations must be unique.")
-        return stations
-
-    @field_validator("structures")
-    @classmethod
-    def validate_structures(
-        cls, value: Literal["all"] | list[str]
-    ) -> Literal["all"] | list[str]:
+    def validate_locations(
+        cls, value: Literal["all"] | list[StrictInt | str]
+    ) -> Literal["all"] | list[StrictInt | str]:
         if isinstance(value, str):
             return value
+        locations: list[StrictInt | str] = []
+        for location in value:
+            if isinstance(location, int):
+                if location < 1:
+                    raise ValueError("Station indices are one-based and at least 1.")
+                locations.append(location)
+            else:
+                name = location.strip()
+                if not name:
+                    raise ValueError("Location names must be non-empty.")
+                locations.append(name)
+        if len(set(locations)) != len(locations):
+            raise ValueError("Locations must be unique.")
+        return locations
+
+    @field_validator("variables")
+    @classmethod
+    def validate_variables(cls, value: list[str]) -> list[str]:
         names = [name.strip() for name in value]
         if any(not name for name in names):
-            raise ValueError("Structure names must be non-empty.")
+            raise ValueError("Variable names must be non-empty.")
         if len(set(names)) != len(names):
-            raise ValueError("Structures must be unique.")
+            raise ValueError("Variables must be unique.")
         return names
 
     @model_validator(mode="after")
     def validate_his_options(self) -> HisConfig:
-        if not self.stations and not self.structures:
-            raise ValueError("HIS needs stations, structures, or both.")
-        if self.stations and not self.variables:
-            raise ValueError("HIS stations need variables.")
-        if self.variables and not self.stations:
-            raise ValueError(
-                "variables apply to stations only; structures plot their own "
-                "variables. Remove variables or add stations."
-            )
-        station_only = sorted(set(self.views) & {"all_stations", "convergence", "x_t"})
-        if station_only and not self.stations:
-            raise ValueError(f"HIS views {station_only} need stations.")
-        if self.structures and "line" not in self.views:
-            raise ValueError("HIS structures are plotted by the 'line' view.")
+        if not self.locations:
+            raise ValueError("HIS needs locations.")
+        if not self.variables:
+            raise ValueError("HIS needs variables.")
         unsupported = [
             comparison
             for comparison in self.comparisons

@@ -20,6 +20,7 @@ from d3dplot.analyses.his.stage import (
     _interpolate_to_times,
     _read_cache,
     _Run,
+    _selected_pairs,
     _Series,
     _station_river_km,
     _window_std,
@@ -29,7 +30,13 @@ from d3dplot.analyses.his.stage import (
 from d3dplot.config.figure import FigureConfig
 from d3dplot.config.project import PathsConfig, SimulationConfig
 from d3dplot.river_km.file import RiverKmPoint
-from d3dplot.simulation.his import HisError, HisSeries
+from d3dplot.simulation.his import (
+    STATION_KIND,
+    HisError,
+    HisLocation,
+    HisReader,
+    HisSeries,
+)
 from d3dplot.store import initialize_output_root
 
 
@@ -37,7 +44,7 @@ def _his(**overrides: object) -> dict[str, object]:
     values: dict[str, object] = {
         "analysis": "his",
         "variables": ["water_level"],
-        "stations": [1],
+        "locations": [1],
     }
     values.update(overrides)
     return values
@@ -51,30 +58,64 @@ def test_his_config_rejects_unsupported_comparison_and_time_matching() -> None:
         HisConfig.model_validate(_his(time_matching="own"))
 
 
-def test_his_config_rejects_duplicate_and_boolean_stations() -> None:
+def test_his_config_rejects_duplicate_and_boolean_locations() -> None:
     with pytest.raises(ValidationError, match="unique"):
-        HisConfig.model_validate(_his(stations=[1, 1]))
-    with pytest.raises(ValidationError, match="stations"):
-        HisConfig.model_validate(_his(stations=[True]))
+        HisConfig.model_validate(_his(locations=[1, 1]))
+    with pytest.raises(ValidationError, match="locations"):
+        HisConfig.model_validate(_his(locations=[True]))
 
 
-def test_his_config_structures_need_no_stations_and_the_line_view() -> None:
-    HisConfig.model_validate({"analysis": "his", "structures": "all"})
-    HisConfig.model_validate({"analysis": "his", "structures": ["Gate_A"]})
-    with pytest.raises(ValidationError, match="stations, structures"):
-        HisConfig.model_validate({"analysis": "his"})
-    with pytest.raises(ValidationError, match="variables apply to stations only"):
-        HisConfig.model_validate(
-            {"analysis": "his", "structures": "all", "variables": ["water_level"]}
-        )
-    with pytest.raises(ValidationError, match="need stations"):
-        HisConfig.model_validate(
-            {"analysis": "his", "structures": "all", "views": ["all_stations"]}
-        )
-    with pytest.raises(ValidationError, match="'line' view"):
-        HisConfig.model_validate(_his(structures="all", views=["all_stations"]))
-    with pytest.raises(ValidationError, match="Structures must be unique"):
-        HisConfig.model_validate({"analysis": "his", "structures": ["A", "A"]})
+def test_his_config_needs_locations_and_variables() -> None:
+    with pytest.raises(ValidationError, match="needs locations"):
+        HisConfig.model_validate({"analysis": "his", "variables": ["water_level"]})
+    with pytest.raises(ValidationError, match="needs variables"):
+        HisConfig.model_validate({"analysis": "his", "locations": "all"})
+
+
+def _fake_reader() -> HisReader:
+    class _FakeReader:
+        def locations(self) -> tuple[HisLocation, ...]:
+            return (
+                HisLocation("s01", STATION_KIND, 0),
+                HisLocation("s02", STATION_KIND, 1),
+                HisLocation("Gate_A", "general_structure", 0),
+            )
+
+        def variables(self, location: HisLocation) -> tuple[str, ...]:
+            if location.is_station:
+                return ("water_level",)
+            return ("crest_level",)
+
+    return cast(HisReader, _FakeReader())
+
+
+def test_his_explicit_location_must_have_every_variable() -> None:
+    analysis = HisConfig.model_validate(
+        {"analysis": "his", "locations": ["Gate_A"], "variables": ["discharge"]}
+    )
+    simulation = cast(SimulationConfig, SimpleNamespace(label="run"))
+    with pytest.raises(HisStageError, match="no variable 'discharge'"):
+        _selected_pairs(analysis, _fake_reader(), simulation, _Run())
+
+
+def test_his_all_locations_skip_missing_variables_with_a_note() -> None:
+    analysis = HisConfig.model_validate(
+        {
+            "analysis": "his",
+            "locations": "all",
+            "variables": ["water_level", "crest_level"],
+        }
+    )
+    simulation = cast(SimulationConfig, SimpleNamespace(label="run"))
+    run = _Run()
+    pairs = _selected_pairs(analysis, _fake_reader(), simulation, run)
+    assert [(location.name, variable) for location, variable in pairs] == [
+        ("s01", "water_level"),
+        ("s02", "water_level"),
+        ("Gate_A", "crest_level"),
+    ]
+    assert len(run.messages) == 1
+    assert "skipped 3" in run.messages[0]
 
 
 def test_his_y_limits_are_per_variable_and_need_one_row() -> None:

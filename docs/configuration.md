@@ -159,30 +159,41 @@ Limit rows are checked when the configuration is loaded:
 
 ## HIS station time series
 
-A `his` analysis plots values at observation stations from Flow FM `*_his.nc` files
-(found in the MDU `OutputDir`) and from Delft3D 4 `trih` files (the case's `.mdf`
-gives the time origin). Example:
+A `his` analysis plots time series from Flow FM `*_his.nc` files (found in the MDU
+`OutputDir`) and from Delft3D 4 `trih` files (the case's `.mdf` gives the time origin).
+Observation stations, cross-sections, hydraulic structures and laterals are all
+"locations" in the HIS file, and they are selected the same way. Example:
 
 ```yaml
 analyses:
   - analysis: his
-    variables: [water_level, velocity_magnitude]
-    stations: [1, "Station_A"]
+    locations: [1, "Station_A", "Driel_Z"]
+    variables: [water_level, crest_level]
     comparisons: [value, difference_simulation]
     views: [line]
 ```
 
-- `stations` takes one-based indices or exact station names. Booleans are rejected.
-  `stations` is optional when `structures` is set, but a HIS analysis needs at least one
-  of them.
-- `structures` plots hydraulic structures of Flow FM HIS files: `all`, or a list of
-  exact structure names. Each general structure gets `crest_level` and `gate_height`,
-  and each weir gets `crest_level`. Their variables are fixed by the structure kind, so
-  `variables` applies to stations only. Structures use the `line` view only and are
-  written to `his/<variable>/structures/<name>/`. Trih files have no structures.
-- `variables` names are `water_level`, `water_depth`, `salinity` and `velocity_magnitude`
-  for FM, and those plus `bed_level` for trih. A trih constituent is named as in
-  `NAMCON` (matched case-insensitively). Multi-layer variables are rejected.
+- `locations` takes `all`, one-based station indices, or exact names as written in the
+  file (stations, cross-sections, general structures, weirs, gates and laterals). Booleans
+  and duplicate names are rejected, and a HIS analysis needs `locations`.
+- `variables` is one list for all locations. It needs at least one entry.
+- An explicit location must have every listed variable, otherwise the run fails. With
+  `locations: all`, a location without a listed variable is skipped, and the `.dia`
+  counts the skipped pairs. For example, `crest_level` applies to structures and weirs,
+  and `gate_height` to general structures only.
+- Location kinds and their variables (FM):
+  - stations: `water_level`, `water_depth`, `salinity`, `velocity_magnitude`, and
+    `bed_level` for trih;
+  - general structures: `crest_level`, `gate_height`, `discharge`;
+  - weirs: `crest_level`, `discharge`;
+  - gategen structures: `crest_level`, `flow_through_height`, `discharge`;
+  - cross-sections: `discharge`, `area`, `velocity`;
+  - laterals: `prescribed_discharge`, `realized_discharge`.
+  A trih constituent is named as in `NAMCON` (matched case-insensitively). Multi-layer
+  variables are rejected. Trih files have no structures or cross-sections.
+- Non-station locations use the `line` view only. Figures go to
+  `his/<variable>/structures/<name>/` for structures, `his/<variable>/cross_sections/<name>/`
+  for cross-sections and `his/<variable>/laterals/<name>/` for laterals.
 - `comparisons`: `value` draws each simulation's series in its own folder.
   `difference_simulation` subtracts the reference simulation (`reference_simulation`)
   and is written to the reference's folder; it needs a reference. `difference_time` is
@@ -194,8 +205,8 @@ analyses:
   value is the largest allowed distance from a reference time to the nearest valid
   compared sample.
 - `views` (default `[line]`):
-  - `line`: `his/<variable>/<station>/<comparison>/all_times.png`, one line per simulation.
-    Structures are written to `his/<variable>/structures/<name>/`.
+  - `line`: `his/<variable>/<location>/<comparison>/all_times.png`, one line per simulation.
+    Non-station locations go to the group folders above.
   - `all_stations`: one figure per simulation and variable, one line per station.
   - `convergence`: the standard deviation of each station's raw values over the last
     `convergence_time` (default `1 h`) before each simulation's final time. It is
@@ -216,8 +227,9 @@ analyses:
 - `river_km_file` is required for the `x_t` view.
 
 Figures are cached: each (station, variable, simulation, layer) series is stored under
-`cache/data/his/<variable>/`, and each structure series under
-`cache/data/his/structures/<variable>/`, so later figures reuse it.
+`cache/data/his/<variable>/`, and each non-station series under
+`cache/data/his/<group>/<variable>/` (group `structures`, `cross_sections` or `laterals`),
+so later figures reuse it.
 
 A variable without an entry keeps automatic limits. Each variable and comparison
 needs exactly one row, and rows are `[lower, upper]` pairs (`null` is not accepted here).

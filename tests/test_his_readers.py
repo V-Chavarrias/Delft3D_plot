@@ -80,6 +80,26 @@ def _add_fm_structures(path: Path) -> None:
             "weirgen_crest_level", "f8", ("time", "weirgen")
         )
         weir_crest[:] = [[0.5], [0.6], [0.7]]
+        dataset.createDimension("cross_section", 2)
+        dataset.createDimension("lateral", 1)
+        section_names = dataset.createVariable(
+            "cross_section_name", "S1", ("cross_section", "name_len")
+        )
+        section_names[:] = netCDF4.stringtochar(
+            np.array([b"XS_1", b"XS_2"], dtype="S8")
+        )
+        section_area = dataset.createVariable(
+            "cross_section_area", "f8", ("time", "cross_section")
+        )
+        section_area[:] = [[1.0, 2.0], [1.5, 2.5], [2.0, 3.0]]
+        lateral_names = dataset.createVariable(
+            "lateral_name", "S1", ("lateral", "name_len")
+        )
+        lateral_names[:] = netCDF4.stringtochar(np.array([b"Lat_1"], dtype="S8"))
+        lateral_discharge = dataset.createVariable(
+            "lateral_prescribed_discharge_average", "f8", ("time", "lateral")
+        )
+        lateral_discharge[:] = [[0.1], [0.2], [0.3]]
 
 
 def _fake_nefis(kmax: int = 1) -> type:
@@ -250,31 +270,46 @@ def test_fm_station_xy_reads_station_coordinates(tmp_path: Path) -> None:
         assert reader.station_xy(1) == (20.0, 40.0)
 
 
-def test_fm_reader_lists_structures_and_reads_their_variables(tmp_path: Path) -> None:
+def test_fm_reader_lists_locations_and_reads_their_variables(tmp_path: Path) -> None:
     path = tmp_path / "run_his.nc"
     _write_fm_his(path)
     _add_fm_structures(path)
 
     with FmHisReader(path) as reader:
-        structures = reader.structures()
-        gate = his.resolve_structure(structures, "Gate_B")
-        weir = his.resolve_structure(structures, "Weir_C")
-        gate_height = reader.read_structure(gate, "gate_height")
-        weir_crest = reader.read_structure(weir, "crest_level")
+        locations = reader.locations()
+        gate = his.resolve_location(locations, "Gate_B")
+        weir = his.resolve_location(locations, "Weir_C")
+        section = his.resolve_location(locations, "XS_2")
+        lateral = his.resolve_location(locations, "Lat_1")
+        gate_height = reader.read_location(gate, "gate_height")
+        weir_crest = reader.read_location(weir, "crest_level")
+        area = reader.read_location(section, "area")
+        lateral_flow = reader.read_location(lateral, "prescribed_discharge")
         with pytest.raises(HisError, match="V-HIS-002"):
-            reader.read_structure(weir, "gate_height")
+            reader.read_location(weir, "gate_height")
+        with pytest.raises(HisError, match="V-HIS-002"):
+            reader.read_location(gate, "water_level")
+        with pytest.raises(HisError, match="V-HIS-001"):
+            his.resolve_location(locations, "Missing")
 
-    assert [(s.name, s.kind, s.index) for s in structures] == [
+    assert [(location.name, location.is_station) for location in locations[:2]] == [
+        ("s01", True),
+        ("s02", True),
+    ]
+    assert [(loc.name, loc.kind, loc.index) for loc in locations[2:]] == [
         ("Gate_A", "general_structure", 0),
         ("Gate_B", "general_structure", 1),
         ("Weir_C", "weir", 0),
+        ("XS_1", "cross_section", 0),
+        ("XS_2", "cross_section", 1),
+        ("Lat_1", "lateral", 0),
     ]
-    assert gate.variables == ("crest_level", "gate_height")
-    assert weir.variables == ("crest_level",)
+    assert reader.variables(gate) == ("crest_level", "gate_height", "discharge")
+    assert reader.variables(weir) == ("crest_level", "discharge")
     np.testing.assert_allclose(gate_height.values, [0.2, 0.4, 0.6])
     np.testing.assert_allclose(weir_crest.values, [0.5, 0.6, 0.7])
-    with pytest.raises(HisError, match="V-HIS-001"):
-        his.resolve_structure(structures, "Missing")
+    np.testing.assert_allclose(area.values, [2.0, 2.5, 3.0])
+    np.testing.assert_allclose(lateral_flow.values, [0.1, 0.2, 0.3])
 
 
 def test_fm_velocity_magnitude_combines_components(tmp_path: Path) -> None:
