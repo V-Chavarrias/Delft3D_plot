@@ -8,6 +8,8 @@ distance,distance,afstand,distancia,L
 distance_section,distance along section,afstand langs gevaren track,distancia a lo largo de la sección,L
 distance_mouth,distance from mouth,afstand van de riviermonding,distancia a la desembocadura,L
 water_level,water level,waterstand,nivel del agua,Lref
+crest_level,crest level,kruinhoogte,cota de cresta,Lref
+gate_height,gate height,hoogte van de schuif,altura de la compuerta,L
 water_level_change,change in water level,waterstandverandering,cambio en el nivel del agua,L/T
 tide,Tide,Getij,Marea,L
 surge,Surge,Opzet,marejada ciclónica,L

@@ -45,21 +45,38 @@ class HisConfig(AnalysisConfigBase):
         default="his",
         description="Discriminator identifying the HIS analysis.",
     )
+    variables: list[str] = Field(
+        default_factory=list,
+        description=(
+            "Station variables. Required with stations; structures plot their own "
+            "fixed variables (general_structure: crest_level and gate_height; weir: "
+            "crest_level)."
+        ),
+    )
     stations: list[StrictInt | str] = Field(
-        min_length=1,
+        default_factory=list,
         description="Stations by one-based index or by exact name.",
+    )
+    structures: Literal["all"] | list[str] = Field(
+        default_factory=list,
+        description=(
+            "Hydraulic structures of a Flow FM HIS file by exact name, or 'all'. "
+            "Each structure gets a 'line' figure per variable, in structures/<name>/. "
+            "Trih files have no structures."
+        ),
     )
     views: list[HisView] = Field(
         default=["line"],
         min_length=1,
         description=(
-            "HIS views to generate. 'line' draws one figure per station, variable "
-            "and comparison, with one line per simulation. 'all_stations' draws one "
-            "figure per simulation and variable with one line per station. "
+            "HIS views to generate. 'line' draws one figure per station or structure, "
+            "variable and comparison, with one line per simulation. 'all_stations' "
+            "draws one figure per simulation and variable with one line per station. "
             "'convergence' draws the standard deviation of each station's raw values "
             "over the last convergence_time, one line per simulation, in the "
             "reference simulation folder. 'x_t' draws a river-km by time colour "
-            "figure per simulation and variable, using river_km_file."
+            "figure per simulation and variable, using river_km_file. Structures use "
+            "the 'line' view only."
         ),
     )
     vertical: Literal["all"] | LayersSelection = Field(
@@ -116,8 +133,36 @@ class HisConfig(AnalysisConfigBase):
             raise ValueError("Stations must be unique.")
         return stations
 
+    @field_validator("structures")
+    @classmethod
+    def validate_structures(
+        cls, value: Literal["all"] | list[str]
+    ) -> Literal["all"] | list[str]:
+        if isinstance(value, str):
+            return value
+        names = [name.strip() for name in value]
+        if any(not name for name in names):
+            raise ValueError("Structure names must be non-empty.")
+        if len(set(names)) != len(names):
+            raise ValueError("Structures must be unique.")
+        return names
+
     @model_validator(mode="after")
     def validate_his_options(self) -> HisConfig:
+        if not self.stations and not self.structures:
+            raise ValueError("HIS needs stations, structures, or both.")
+        if self.stations and not self.variables:
+            raise ValueError("HIS stations need variables.")
+        if self.variables and not self.stations:
+            raise ValueError(
+                "variables apply to stations only; structures plot their own "
+                "variables. Remove variables or add stations."
+            )
+        station_only = sorted(set(self.views) & {"all_stations", "convergence", "x_t"})
+        if station_only and not self.stations:
+            raise ValueError(f"HIS views {station_only} need stations.")
+        if self.structures and "line" not in self.views:
+            raise ValueError("HIS structures are plotted by the 'line' view.")
         unsupported = [
             comparison
             for comparison in self.comparisons

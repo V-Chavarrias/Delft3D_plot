@@ -24,7 +24,9 @@ from d3dplot.analyses.his.stage import (
     _station_river_km,
     _window_std,
     _write_cache,
+    _y_limits,
 )
+from d3dplot.config.figure import FigureConfig
 from d3dplot.config.project import PathsConfig, SimulationConfig
 from d3dplot.river_km.file import RiverKmPoint
 from d3dplot.simulation.his import HisError, HisSeries
@@ -54,6 +56,39 @@ def test_his_config_rejects_duplicate_and_boolean_stations() -> None:
         HisConfig.model_validate(_his(stations=[1, 1]))
     with pytest.raises(ValidationError, match="stations"):
         HisConfig.model_validate(_his(stations=[True]))
+
+
+def test_his_config_structures_need_no_stations_and_the_line_view() -> None:
+    HisConfig.model_validate({"analysis": "his", "structures": "all"})
+    HisConfig.model_validate({"analysis": "his", "structures": ["Gate_A"]})
+    with pytest.raises(ValidationError, match="stations, structures"):
+        HisConfig.model_validate({"analysis": "his"})
+    with pytest.raises(ValidationError, match="variables apply to stations only"):
+        HisConfig.model_validate(
+            {"analysis": "his", "structures": "all", "variables": ["water_level"]}
+        )
+    with pytest.raises(ValidationError, match="need stations"):
+        HisConfig.model_validate(
+            {"analysis": "his", "structures": "all", "views": ["all_stations"]}
+        )
+    with pytest.raises(ValidationError, match="'line' view"):
+        HisConfig.model_validate(_his(structures="all", views=["all_stations"]))
+    with pytest.raises(ValidationError, match="Structures must be unique"):
+        HisConfig.model_validate({"analysis": "his", "structures": ["A", "A"]})
+
+
+def test_his_y_limits_are_per_variable_and_need_one_row() -> None:
+    style = FigureConfig.model_validate(
+        {"y_limits": {"gate_height": {"value": [[0, 0.6]]}}}
+    )
+    assert _y_limits(style, "gate_height", "value") == (0, 0.6)
+    assert _y_limits(style, "crest_level", "value") is None
+
+    two_rows = FigureConfig.model_validate(
+        {"y_limits": {"gate_height": {"value": [[0, 0.6], [0, 1]]}}}
+    )
+    with pytest.raises(HisStageError, match="one row"):
+        _y_limits(two_rows, "gate_height", "value")
 
 
 def test_interpolate_bridges_coarser_source_and_leaves_outside_nan() -> None:
@@ -100,7 +135,7 @@ def test_station_cache_round_trip_and_fingerprint_invalidation(
         path,
         guard,
         series=series,
-        station="s01",
+        name="s01",
         variable="water_level",
         fingerprint="abc",
     )

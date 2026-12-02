@@ -4,7 +4,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timezone
 from pathlib import Path
@@ -28,6 +28,7 @@ from d3dplot.analyses.his.measurements import (
     HisMeasurementCatalogue,
     read_his_measurements,
 )
+from d3dplot.analyses.profile.limits import limit_rows
 from d3dplot.config.figure import FigureConfig
 from d3dplot.config.project import ProjectConfig, SimulationConfig
 from d3dplot.config.selections import LayersSelection
@@ -48,15 +49,18 @@ from d3dplot.river_km.file import (
 )
 from d3dplot.river_km.geometry import RiverKmGeometryError, centres_to_edges
 from d3dplot.simulation.his import (
+    STRUCTURE_KINDS,
     FmHisFile,
     HisError,
     HisReader,
     HisSeries,
+    HisStructure,
     TrihHisFile,
     check_layer,
     locate_his_file,
     open_his_reader,
     resolve_station,
+    resolve_structure,
 )
 from d3dplot.simulation.time_utils import figure_timezone, offset_text
 from d3dplot.store import (
@@ -116,6 +120,7 @@ class _Series:
     layer: int
     layered: bool
     position: tuple[float, float] | None = None
+    kind: str = "station"
 
 
 @dataclass(frozen=True, slots=True)
@@ -336,7 +341,125 @@ def _collect_series(
                                 position=position,
                             )
                         )
+            if analysis.structures:
+                series.extend(
+                    _structure_series(
+                        analysis=analysis,
+                        reader=reader,
+                        simulation=simulation,
+                        layout=layout,
+                        guard=guard,
+                        input_fingerprints=input_fingerprints,
+                        policy=policy,
+                        run=run,
+                    )
+                )
     return series
+
+
+def _structure_series(
+    *,
+    analysis: HisConfig,
+    reader: HisReader,
+    simulation: SimulationConfig,
+    layout: OutputLayout,
+    guard: OutputWriteGuard,
+    input_fingerprints: list[str],
+    policy: str,
+    run: _Run,
+) -> list[_Series]:
+    available = reader.structures()
+    if analysis.structures == "all":
+        chosen = list(available)
+        if not chosen:
+            run.messages.append(
+                f"HIS structures skipped for {simulation.label}: the HIS file has no "
+                "structures."
+            )
+            return []
+    else:
+        try:
+            chosen = [
+                resolve_structure(available, name) for name in analysis.structures
+            ]
+        except HisError as error:
+            raise HisStageError(str(error)) from error
+    return [
+        _structure_series_for(
+            layout=layout,
+            guard=guard,
+            simulation=simulation,
+            reader=reader,
+            structure=structure,
+            variable=variable,
+            input_fingerprints=input_fingerprints,
+            policy=policy,
+            run=run,
+        )
+        for structure in chosen
+        for variable in structure.variables
+    ]
+
+
+def _structure_series_for(
+    *,
+    layout: OutputLayout,
+    guard: OutputWriteGuard,
+    simulation: SimulationConfig,
+    reader: HisReader,
+    structure: HisStructure,
+    variable: str,
+    input_fingerprints: list[str],
+    policy: str,
+    run: _Run,
+) -> _Series:
+    parameters: dict[str, object] = {
+        "structure": structure.name,
+        "structure_kind": structure.kind,
+        "structure_index": structure.index + 1,
+        "variable": variable,
+    }
+    cache_path = build_quantity_output_path(
+        layout,
+        OutputArea.CACHE_DATA,
+        variable,
+        prefix=("his", "structures"),
+        suffix=(),
+        filename=(
+            f"{structure.kind}_{structure.index + 1:05d}_"
+            f"{_UNSAFE_FILE_CHARACTERS.sub('_', structure.name)}.nc"
+        ),
+    )
+    fingerprint = fingerprint_artifact(
+        kind="his",
+        schema_version=CACHE_SCHEMA_VERSION,
+        tool_version=__version__,
+        algorithm_version=_ALGORITHM_VERSION,
+        parameters=parameters,
+        inputs=input_fingerprints,
+    )
+    times, values = _cached_or_read(
+        cache_path=cache_path,
+        fingerprint=fingerprint,
+        guard=guard,
+        policy=policy,
+        run=run,
+        subject=f"{variable}/{structure.name} for {simulation.label}",
+        name=structure.name,
+        variable=variable,
+        read=lambda: reader.read_structure(structure, variable),
+    )
+    return _Series(
+        simulation=simulation,
+        variable=variable,
+        station_name=structure.name,
+        time_seconds=times,
+        values=values,
+        fingerprint=fingerprint,
+        layer=1,
+        layered=False,
+        kind="structure",
+    )
 
 
 def _station_position(reader: HisReader, index: int) -> tuple[float, float]:
@@ -414,45 +537,17 @@ def _series_for(
         parameters=parameters,
         inputs=input_fingerprints,
     )
-    if policy != "always" and cache_path.is_file():
-        cached = _read_cache(cache_path, fingerprint)
-        if cached is not None:
-            run.reused_cache_paths.append(cache_path)
-            run.messages.append(
-                f"Reused HIS cache: {variable}/{station_name} layer {layer} for "
-                f"{simulation.label}."
-            )
-            return _Series(
-                simulation=simulation,
-                variable=variable,
-                station_name=station_name,
-                time_seconds=cached[0],
-                values=cached[1],
-                fingerprint=fingerprint,
-                layer=layer,
-                layered=layered,
-                position=position,
-            )
-    if policy == "never":
-        raise HisStageError(
-            f"HIS cache is missing or stale for {variable}/{station_name} layer "
-            f"{layer} of {simulation.label!r} and reprocess is 'never'."
-        )
-    his_series = _read_his_series(reader, index, variable, layer)
-    _write_cache(
-        cache_path,
-        guard,
-        series=his_series,
-        station=station_name,
-        variable=variable,
+    times, values = _cached_or_read(
+        cache_path=cache_path,
         fingerprint=fingerprint,
+        guard=guard,
+        policy=policy,
+        run=run,
+        subject=f"{variable}/{station_name} layer {layer} for {simulation.label}",
+        name=station_name,
+        variable=variable,
+        read=lambda: _read_his_series(reader, index, variable, layer),
     )
-    run.cache_paths.append(cache_path)
-    run.messages.append(
-        f"Built HIS cache: {variable}/{station_name} layer {layer} for "
-        f"{simulation.label}."
-    )
-    times, values = _cache_arrays(his_series)
     return _Series(
         simulation=simulation,
         variable=variable,
@@ -464,6 +559,42 @@ def _series_for(
         layered=layered,
         position=position,
     )
+
+
+def _cached_or_read(
+    *,
+    cache_path: Path,
+    fingerprint: str,
+    guard: OutputWriteGuard,
+    policy: str,
+    run: _Run,
+    subject: str,
+    name: str,
+    variable: str,
+    read: Callable[[], HisSeries],
+) -> tuple[np.ndarray, np.ndarray]:
+    if policy != "always" and cache_path.is_file():
+        cached = _read_cache(cache_path, fingerprint)
+        if cached is not None:
+            run.reused_cache_paths.append(cache_path)
+            run.messages.append(f"Reused HIS cache: {subject}.")
+            return cached
+    if policy == "never":
+        raise HisStageError(
+            f"HIS cache is missing or stale for {subject} and reprocess is 'never'."
+        )
+    his_series = read()
+    _write_cache(
+        cache_path,
+        guard,
+        series=his_series,
+        name=name,
+        variable=variable,
+        fingerprint=fingerprint,
+    )
+    run.cache_paths.append(cache_path)
+    run.messages.append(f"Built HIS cache: {subject}.")
+    return _cache_arrays(his_series)
 
 
 def _read_his_series(
@@ -505,7 +636,7 @@ def _write_cache(
     guard: OutputWriteGuard,
     *,
     series: HisSeries,
-    station: str,
+    name: str,
     variable: str,
     fingerprint: str,
 ) -> None:
@@ -518,7 +649,7 @@ def _write_cache(
             values = dataset.createVariable("values", "f4", ("time",))
             values[:] = series.values
             dataset.setncattr("d3dplot_fingerprint", fingerprint)
-            dataset.setncattr("station", station)
+            dataset.setncattr("name", name)
             dataset.setncattr("variable", variable)
 
 
@@ -542,12 +673,13 @@ def _plot(
             "HIS differences skipped: the reference simulation is not selected."
         )
     catalogue = _measurement_catalogue(project, analysis)
+    station_series = [item for item in series if item.kind == "station"]
     if "all_stations" in analysis.views:
         _plot_all_stations(
             project,
             analysis,
             run,
-            series=series,
+            series=station_series,
             zone=zone,
             targets=targets,
             catalogue=catalogue,
@@ -561,7 +693,7 @@ def _plot(
                 project,
                 analysis,
                 run,
-                series=series,
+                series=station_series,
                 reference=reference,
                 zone=zone,
                 targets=targets,
@@ -578,7 +710,7 @@ def _plot(
             project,
             analysis,
             run,
-            series=series,
+            series=station_series,
             zone=zone,
             targets=targets,
             style=style,
@@ -587,13 +719,15 @@ def _plot(
         )
     if "line" not in analysis.views:
         return
-    groups: dict[tuple[str, str, int], list[_Series]] = {}
+    groups: dict[tuple[str, str, str, int], list[_Series]] = {}
     for item in series:
-        groups.setdefault((item.variable, item.station_name, item.layer), []).append(
-            item
-        )
-    for (variable, station_name, layer), members in groups.items():
+        groups.setdefault(
+            (item.kind, item.variable, item.station_name, item.layer), []
+        ).append(item)
+    for (kind, variable, station_name, layer), members in groups.items():
         folder = quote(station_name, safe="-_.")
+        group_folders = [folder] if kind == "station" else ["structures", folder]
+        group_catalogue = catalogue if kind == "station" else None
         layer_folders = _layer_folders(members[0])
         filtered = _filtered_members(analysis, members, run)
         if "value" in analysis.comparisons:
@@ -607,8 +741,8 @@ def _plot(
                 variable=variable,
                 station_name=station_name,
                 layer=layer,
-                folders=[folder, *layer_folders],
-                catalogue=catalogue,
+                folders=[*group_folders, *layer_folders],
+                catalogue=group_catalogue,
                 style=style,
                 hooks=hooks,
                 replot=replot,
@@ -625,7 +759,7 @@ def _plot(
                 variable=variable,
                 station_name=station_name,
                 layer=layer,
-                folders=[folder, *layer_folders],
+                folders=[*group_folders, *layer_folders],
                 style=style,
                 hooks=hooks,
                 replot=replot,
@@ -1117,11 +1251,19 @@ def _figure_fingerprint(
     )
 
 
+_STRUCTURE_VARIABLES = frozenset(
+    name for _, mapping in STRUCTURE_KINDS.values() for name in mapping
+)
+
+
 def _y_label(project: ProjectConfig, variable: str, comparison: str) -> str:
-    try:
-        label_key = get_variable_spec(variable).label_key
-    except UnknownVariableError:
-        return variable
+    if variable in _STRUCTURE_VARIABLES:
+        label_key = variable
+    else:
+        try:
+            label_key = get_variable_spec(variable).label_key
+        except UnknownVariableError:
+            return variable
     return axis_label(
         label_key,
         project.language,
@@ -1151,7 +1293,14 @@ def _write_figure(
 ) -> None:
     if _reuse_existing(run, path, replot):
         return
-    view = _line_figure(lines, title=title, y_label=y_label, zone=zone, style=style)
+    view = _line_figure(
+        lines,
+        title=title,
+        y_label=y_label,
+        zone=zone,
+        style=style,
+        y_limits=_y_limits(style, variable, comparison),
+    )
     first_time = min(float(np.min(line.time_seconds)) for line in lines)
     _finalize(
         project,
@@ -1481,6 +1630,17 @@ def _station_river_km(
     return km_of
 
 
+def _y_limits(
+    style: FigureConfig, variable: str, comparison: str
+) -> tuple[float | None, float | None] | None:
+    rows = limit_rows(style.y_limits, variable, comparison, option="y_limits")
+    if len(rows) != 1:
+        raise HisStageError(
+            f"HIS y_limits for {variable!r} need one row; got {len(rows)}."
+        )
+    return rows[0]
+
+
 def _line_figure(
     lines: list[_Line],
     *,
@@ -1488,6 +1648,7 @@ def _line_figure(
     y_label: str,
     zone: timezone,
     style: FigureConfig,
+    y_limits: tuple[float | None, float | None] | None,
 ) -> LineView:
     # Each line has its own time axis, so the first line sets the template and the
     # others are added as overlays. Styling is applied once all lines exist, because
@@ -1502,6 +1663,7 @@ def _line_figure(
         x_label="Time",
         y_label=y_label,
         title=title,
+        y_limits=y_limits,
     )
     locator = mdates.AutoDateLocator()  # type: ignore[no-untyped-call]
     view.axes.xaxis.set_major_locator(locator)

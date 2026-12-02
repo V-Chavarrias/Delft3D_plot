@@ -54,6 +54,34 @@ def _write_fm_his(path: Path, *, layers: int = 1) -> None:
             variable[:] = np.full((3, 2, layers), value)
 
 
+def _add_fm_structures(path: Path) -> None:
+    with netCDF4.Dataset(path, "a") as dataset:
+        dataset.createDimension("general_structure", 2)
+        dataset.createDimension("weirgen", 1)
+        gate_names = dataset.createVariable(
+            "general_structure_name", "S1", ("general_structure", "name_len")
+        )
+        gate_names[:] = netCDF4.stringtochar(
+            np.array([b"Gate_A", b"Gate_B"], dtype="S8")
+        )
+        weir_names = dataset.createVariable(
+            "weirgen_name", "S1", ("weirgen", "name_len")
+        )
+        weir_names[:] = netCDF4.stringtochar(np.array([b"Weir_C"], dtype="S8"))
+        gate_crest = dataset.createVariable(
+            "general_structure_crest_level", "f8", ("time", "general_structure")
+        )
+        gate_crest[:] = [[1.0, 1.1], [1.0, 1.2], [1.0, 1.3]]
+        gate_height = dataset.createVariable(
+            "general_structure_gate_height", "f8", ("time", "general_structure")
+        )
+        gate_height[:] = [[0.5, 0.2], [0.6, 0.4], [0.7, 0.6]]
+        weir_crest = dataset.createVariable(
+            "weirgen_crest_level", "f8", ("time", "weirgen")
+        )
+        weir_crest[:] = [[0.5], [0.6], [0.7]]
+
+
 def _fake_nefis(kmax: int = 1) -> type:
     """A NEFIS stand-in with three records of two stations (ZWL = record + 0 or 1)."""
     constants = {
@@ -220,6 +248,33 @@ def test_fm_station_xy_reads_station_coordinates(tmp_path: Path) -> None:
 
     with FmHisReader(path) as reader:
         assert reader.station_xy(1) == (20.0, 40.0)
+
+
+def test_fm_reader_lists_structures_and_reads_their_variables(tmp_path: Path) -> None:
+    path = tmp_path / "run_his.nc"
+    _write_fm_his(path)
+    _add_fm_structures(path)
+
+    with FmHisReader(path) as reader:
+        structures = reader.structures()
+        gate = his.resolve_structure(structures, "Gate_B")
+        weir = his.resolve_structure(structures, "Weir_C")
+        gate_height = reader.read_structure(gate, "gate_height")
+        weir_crest = reader.read_structure(weir, "crest_level")
+        with pytest.raises(HisError, match="V-HIS-002"):
+            reader.read_structure(weir, "gate_height")
+
+    assert [(s.name, s.kind, s.index) for s in structures] == [
+        ("Gate_A", "general_structure", 0),
+        ("Gate_B", "general_structure", 1),
+        ("Weir_C", "weir", 0),
+    ]
+    assert gate.variables == ("crest_level", "gate_height")
+    assert weir.variables == ("crest_level",)
+    np.testing.assert_allclose(gate_height.values, [0.2, 0.4, 0.6])
+    np.testing.assert_allclose(weir_crest.values, [0.5, 0.6, 0.7])
+    with pytest.raises(HisError, match="V-HIS-001"):
+        his.resolve_structure(structures, "Missing")
 
 
 def test_fm_velocity_magnitude_combines_components(tmp_path: Path) -> None:

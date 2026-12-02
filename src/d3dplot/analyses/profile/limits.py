@@ -36,8 +36,7 @@ def limit_rows(
             if isinstance(comparison_limits, list) and comparison_limits:
                 return _limit_pairs(comparison_limits)
     raise ValueError(
-        f"Unsupported PRF {option} for variable {variable!r} and comparison "
-        f"{comparison!r}."
+        f"Unsupported {option} for variable {variable!r} and comparison {comparison!r}."
     )
 
 

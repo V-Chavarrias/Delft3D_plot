@@ -173,6 +173,13 @@ analyses:
 ```
 
 - `stations` takes one-based indices or exact station names. Booleans are rejected.
+  `stations` is optional when `structures` is set, but a HIS analysis needs at least one
+  of them.
+- `structures` plots hydraulic structures of Flow FM HIS files: `all`, or a list of
+  exact structure names. Each general structure gets `crest_level` and `gate_height`,
+  and each weir gets `crest_level`. Their variables are fixed by the structure kind, so
+  `variables` applies to stations only. Structures use the `line` view only and are
+  written to `his/<variable>/structures/<name>/`. Trih files have no structures.
 - `variables` names are `water_level`, `water_depth`, `salinity` and `velocity_magnitude`
   for FM, and those plus `bed_level` for trih. A trih constituent is named as in
   `NAMCON` (matched case-insensitively). Multi-layer variables are rejected.
@@ -188,6 +195,7 @@ analyses:
   compared sample.
 - `views` (default `[line]`):
   - `line`: `his/<variable>/<station>/<comparison>/all_times.png`, one line per simulation.
+    Structures are written to `his/<variable>/structures/<name>/`.
   - `all_stations`: one figure per simulation and variable, one line per station.
   - `convergence`: the standard deviation of each station's raw values over the last
     `convergence_time` (default `1 h`) before each simulation's final time. It is
@@ -208,7 +216,11 @@ analyses:
 - `river_km_file` is required for the `x_t` view.
 
 Figures are cached: each (station, variable, simulation, layer) series is stored under
-`cache/data/his/<variable>/`, so later figures reuse it.
+`cache/data/his/<variable>/`, and each structure series under
+`cache/data/his/structures/<variable>/`, so later figures reuse it.
+
+A variable without an entry keeps automatic limits. Each variable and comparison
+needs exactly one row, and rows are `[lower, upper]` pairs (`null` is not accepted here).
 
 ## Execution and sharding
 

@@ -22,6 +22,7 @@ import netCDF4
 import numpy as np
 from numpy.typing import NDArray
 
+from d3dplot.model_input.dimr import NoDflowFMComponentError, resolve_dimr_mdu
 from d3dplot.model_input.mdu import MduInfo
 from d3dplot.simulation.nefis import NefisFile
 from d3dplot.simulation.time_utils import (
@@ -47,6 +48,17 @@ D3D4_VARIABLES: tuple[str, ...] = (
     "velocity_magnitude",
 )
 _SURFACE_VARIABLES = frozenset({"water_level", "water_depth", "bed_level"})
+# Structure kind -> (name variable, {structure variable: data variable}).
+STRUCTURE_KINDS: dict[str, tuple[str, dict[str, str]]] = {
+    "general_structure": (
+        "general_structure_name",
+        {
+            "crest_level": "general_structure_crest_level",
+            "gate_height": "general_structure_gate_height",
+        },
+    ),
+    "weir": ("weirgen_name", {"crest_level": "weirgen_crest_level"}),
+}
 
 
 class HisError(ValueError):
@@ -115,11 +127,30 @@ def locate_his_file(root: Path) -> FmHisFile | TrihHisFile:
 
 
 def _fm_output_dir(root: Path) -> Path:
-    """The FM output folder: the ``OutputDir`` of the single MDU, else ``output``."""
+    """The FM output folder: the ``OutputDir`` of the simulation's MDU, else ``output``.
+
+    The MDU comes from ``dimr_config.xml`` when the folder has one, otherwise from
+    its single ``*.mdu`` file.
+    """
+    mdu_path = _fm_mdu_path(root)
+    if mdu_path is None:
+        return root / "output"
+    return MduInfo.from_path(mdu_path).output_dir
+
+
+def _fm_mdu_path(root: Path) -> Path | None:
+    dimr_path = root / "dimr_config.xml"
+    if dimr_path.is_file():
+        try:
+            return resolve_dimr_mdu(dimr_path)
+        except NoDflowFMComponentError:
+            pass
+        except (OSError, ValueError) as error:
+            raise HisError(
+                "V-HIS-005", f"Could not resolve the MDU from {dimr_path}: {error}"
+            ) from error
     mdu_paths = sorted(root.glob("*.mdu"))
-    if len(mdu_paths) == 1:
-        return MduInfo.from_path(mdu_paths[0]).output_dir
-    return root / "output"
+    return mdu_paths[0] if len(mdu_paths) == 1 else None
 
 
 def open_his_reader(file: FmHisFile | TrihHisFile) -> HisReader:
@@ -149,6 +180,32 @@ def resolve_station(names: Sequence[str], station: int | str) -> int:
         raise HisError("V-HIS-001", f"Station {station!r} is not in the HIS file.")
     raise HisError(
         "V-HIS-001", f"Station name {station!r} is not unique in the HIS file."
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class HisStructure:
+    """A hydraulic structure of an FM HIS file: its kind and zero-based index in it."""
+
+    name: str
+    kind: str
+    index: int
+
+    @property
+    def variables(self) -> tuple[str, ...]:
+        """The variables stored for this kind of structure."""
+        return tuple(STRUCTURE_KINDS[self.kind][1])
+
+
+def resolve_structure(structures: Sequence[HisStructure], name: str) -> HisStructure:
+    """Return the structure with an exact name; the name must be unique in the file."""
+    matches = [structure for structure in structures if structure.name == name]
+    if len(matches) == 1:
+        return matches[0]
+    if not matches:
+        raise HisError("V-HIS-001", f"Structure {name!r} is not in the HIS file.")
+    raise HisError(
+        "V-HIS-001", f"Structure name {name!r} is not unique in the HIS file."
     )
 
 
@@ -186,6 +243,18 @@ class HisReader(ABC):
     @abstractmethod
     def close(self) -> None:
         """Release the file."""
+
+    def structures(self) -> tuple[HisStructure, ...]:
+        """Return the hydraulic structures in the file; trih files have none."""
+        return ()
+
+    def read_structure(self, structure: HisStructure, variable: str) -> HisSeries:
+        """Read one variable of a structure; only FM HIS files store structures."""
+        raise HisError(
+            "V-HIS-002",
+            f"Structure {structure.name!r} is not available in this HIS file; "
+            "structures need a Flow FM HIS file.",
+        )
 
     def __enter__(self) -> HisReader:
         return self
@@ -254,6 +323,34 @@ class FmHisReader(HisReader):
             self._coordinate("station_x_coordinate", station),
             self._coordinate("station_y_coordinate", station),
         )
+
+    def structures(self) -> tuple[HisStructure, ...]:
+        found: list[HisStructure] = []
+        for kind, (name_variable, _) in STRUCTURE_KINDS.items():
+            names = self._dataset.variables.get(name_variable)
+            if names is None:
+                continue
+            names.set_auto_chartostring(True)
+            found.extend(
+                HisStructure(name, kind, index)
+                for index, name in enumerate(_name_strings(names[:]))
+            )
+        return tuple(found)
+
+    def read_structure(self, structure: HisStructure, variable: str) -> HisSeries:
+        if variable not in structure.variables:
+            raise HisError(
+                "V-HIS-002",
+                f"Structure {structure.name!r} has no variable {variable!r}; "
+                f"available: {list(structure.variables)}.",
+            )
+        name = STRUCTURE_KINDS[structure.kind][1][variable]
+        raw = self._dataset.variables.get(name)
+        if raw is None or raw.ndim != 2 or raw.shape[1] <= structure.index:
+            raise HisError(
+                "V-HIS-005", f"FM HIS file has no structure values in {name!r}."
+            )
+        return HisSeries(self._time, _float_values(raw[:, structure.index]))
 
     def _coordinate(self, name: str, station: int) -> float:
         raw = self._dataset.variables.get(name)
