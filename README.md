@@ -36,6 +36,18 @@ once in YAML, compare simulations or times, and reuse processed data to
 produce consistent figures and tables. It complements interactive inspection
 and GIS tools rather than replacing them.
 
+An AI assistant can write a plotting script for one result in a few minutes,
+and for a quick look that may be enough. The difficulty comes later: rerunning
+that script for another simulation, another time or a colleague, when its
+choices are buried in code and each new script may differ slightly from the
+last. `d3dplot` keeps those choices in a YAML file that is validated before it
+runs, computes each quantity once and reuses it for every figure, applies the
+same style, labels and units to every figure, and records in a diagnostics file
+which times, duplicates and cached results were used. Figures from different
+runs can therefore be compared directly and reproduced later. Use an AI
+assistant for the one-off figure; use `d3dplot` when the figure has to be
+produced again and again.
+
 ## Install
 
 Requires Python 3.11, 3.12 or 3.13.
