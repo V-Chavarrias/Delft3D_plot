@@ -59,7 +59,7 @@ class MapMeasurementsConfig(ConfigModel):
         default=1000.0,
         description="Bounding-box margin around the map extent, in metres.",
     )
-    color_limits_from_measurements: bool = Field(
+    variable_limits_from_measurements: bool = Field(
         default=False,
         description="Use measurement values when calculating automatic color limits.",
     )

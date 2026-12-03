@@ -320,7 +320,7 @@ def plot_map2d_group(
                 "No selected map output times could be matched between "
                 f"{source.label!r} and {target_source.label!r}.",
             )
-        color_limits = _color_limit_sets(analysis, variable, comparison)
+        variable_limit_sets = _variable_limit_sets(analysis, variable, comparison)
         colormap = _colormap_for(analysis, variable, comparison)
         style_hash = _config_fingerprint(project, analysis)
         measurement_catalogue: MapMeasurementCatalogue | None = None
@@ -566,15 +566,15 @@ def plot_map2d_group(
                         )
                 scaled_measurement = scale_map_measurement(measurement, scale)
                 measurement_limits = measurement_range(measurement)
-                for color_index, configured_limits in enumerate(color_limits):
+                for color_index, configured_limits in enumerate(variable_limit_sets):
                     limits = _limits_for_time(
                         configured_limits,
-                        analysis.map.color_limits_mode,
+                        analysis.map.variable_limits_mode,
                         output_time,
                     )
                     if (
                         measurement_settings is not None
-                        and measurement_settings.color_limits_from_measurements
+                        and measurement_settings.variable_limits_from_measurements
                         and measurement_limits is not None
                     ):
                         if limits is None:
@@ -643,7 +643,7 @@ def plot_map2d_group(
                             "map": analysis.map.model_dump(mode="json"),
                             "subject": output_subject,
                             "variable": variable,
-                            "color_limits": limits,
+                            "variable_limits": limits,
                             "measurement_fingerprint": (
                                 measurement.fingerprint
                                 if measurement is not None
@@ -1254,17 +1254,17 @@ def _grid_fingerprint(path: Path) -> str:
     return fingerprint
 
 
-def _color_limit_sets(
+def _variable_limit_sets(
     analysis: Map2DConfig,
     variable: str,
     comparison: _Comparison,
 ) -> tuple[tuple[float | None, float | None] | None, ...]:
-    if analysis.map.color_limits is None:
+    if analysis.map.variable_limits is None:
         return (None,)
     variable_limits = next(
         (
             value
-            for key, value in analysis.map.color_limits.items()
+            for key, value in analysis.map.variable_limits.items()
             if key.casefold() == variable.casefold()
         ),
         None,

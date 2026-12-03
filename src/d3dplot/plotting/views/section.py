@@ -17,7 +17,7 @@ from matplotlib.colorbar import Colorbar
 from matplotlib.figure import Figure
 
 from d3dplot.plotting.ticks import AutoTickFormatter
-from d3dplot.plotting.views.space_time import _resolved_limits
+from d3dplot.plotting.views.space_time import _resolved_limits, bounded_limits
 
 _Array = Any
 np: Any = import_module("numpy")
@@ -54,6 +54,7 @@ class SectionView:
         y_label: str,
         title: str,
         limits: tuple[float | None, float | None] | None = None,
+        x_limits: tuple[float | None, float | None] | None = None,
         y_limits: tuple[float | None, float | None] | None = None,
         grid: bool = False,
         symmetric: bool = False,
@@ -71,7 +72,9 @@ class SectionView:
         axes.set_xlabel(x_label)
         axes.set_ylabel(y_label)
         axes.set_title(title)
-        axes.set_xlim(float(np.min(starts)), float(np.max(stops)))
+        axes.set_xlim(
+            *bounded_limits((float(np.min(starts)), float(np.max(stops))), x_limits)
+        )
         axes.set_ylim(*_axis_range(edges, y_limits))
         axes.xaxis.set_major_formatter(AutoTickFormatter())
         if grid:
@@ -177,11 +180,7 @@ def _axis_range(
     limits: tuple[float | None, float | None] | None,
 ) -> tuple[float, float]:
     """Return the elevation range; a None bound keeps the automatic bound."""
-    low, high = _vertical_range(edges)
-    if limits is None:
-        return low, high
-    lower, upper = limits
-    return (low if lower is None else lower, high if upper is None else upper)
+    return bounded_limits(_vertical_range(edges), limits)
 
 
 def _vertical_range(edges: _Array) -> tuple[float, float]:

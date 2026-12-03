@@ -20,7 +20,14 @@ from pyproj.exceptions import CRSError
 
 from d3dplot import __version__
 from d3dplot.analyses.profile.config import ProfileConfig, ProfileLineConfig
-from d3dplot.analyses.profile.limits import LimitRow, limit_rows, paired_limits
+from d3dplot.analyses.profile.limits import (
+    LimitRow,
+    TimeWindow,
+    limit_rows,
+    paired_limits,
+    time_window_mask,
+    time_window_rows,
+)
 from d3dplot.analyses.profile.process import (
     ProfileLine,
     ProfileProcessError,
@@ -31,6 +38,7 @@ from d3dplot.analyses.profile.process import (
     profile_values_at_time,
     select_polyline,
 )
+from d3dplot.config.figure import FigureConfig
 from d3dplot.config.project import ProjectConfig, SimulationConfig
 from d3dplot.config.selections import (
     DepthAverageSelection,
@@ -569,14 +577,27 @@ class _ProfileRun:
             get_variable_spec(selection.variable).label_key,
             kind=comparison_label_kind(comparison),
         )
-        rows = _limit_rows(
-            self._style.y_limits,
+        distance_rows = _limit_rows(
+            self._style.distance_limits,
             selection.variable,
             comparison,
-            option="y_limits",
+            option="distance_limits",
         )
-        for row, y_limits in enumerate(rows):
-            tail = [comparison] if len(rows) == 1 else [comparison, f"l{row + 1}"]
+        variable_rows = _limit_rows(
+            self._style.variable_limits,
+            selection.variable,
+            comparison,
+            option="variable_limits",
+        )
+        figure_limits = _paired_limits(
+            distance_rows,
+            variable_rows,
+            names=("distance_limits", "variable_limits"),
+        )
+        for row, (distance_limits, variable_limits) in enumerate(figure_limits):
+            tail = (
+                [comparison] if len(figure_limits) == 1 else [comparison, f"l{row + 1}"]
+            )
             path = self._figure_path(
                 line, index, selection, entry.time, tail, comparison
             )
@@ -606,7 +627,8 @@ class _ProfileRun:
                     y_label=y_label,
                     title=title,
                     show_legend=len(labels) > 1,
-                    y_limits=y_limits,
+                    x_limits=distance_limits,
+                    y_limits=variable_limits,
                     grid=True,
                 )
                 self._line_views[key] = view
@@ -680,22 +702,37 @@ class _ProfileRun:
         data = self._plotted_values(entry, line, index, values, comparison)
         if data is None:
             return
-        y_rows = _limit_rows(
-            self._style.y_limits, selection.variable, comparison, option="y_limits"
-        )
-        colour_rows = _limit_rows(
-            self._style.color_limits,
+        distance_rows = _limit_rows(
+            self._style.distance_limits,
             selection.variable,
             comparison,
-            option="color_limits",
+            option="distance_limits",
+        )
+        elevation_rows = _limit_rows(
+            self._style.elevation_limits,
+            selection.variable,
+            comparison,
+            option="elevation_limits",
+        )
+        colour_rows = _limit_rows(
+            self._style.variable_limits,
+            selection.variable,
+            comparison,
+            option="variable_limits",
         )
         title = self._time_label(entry, comparison)
         colorbar_label = self._label(
             get_variable_spec(selection.variable).label_key,
             kind=comparison_label_kind(comparison),
         )
-        figure_limits = _paired_limits(y_rows, colour_rows)
-        for row, (y_limits, colour_limits) in enumerate(figure_limits):
+        figure_limits = _paired_limits(
+            distance_rows,
+            _paired_limits(elevation_rows, colour_rows),
+            names=("distance_limits", "elevation_limits and variable_limits"),
+        )
+        for row, (distance_limits, (elevation_limits, colour_limits)) in enumerate(
+            figure_limits
+        ):
             tail = ["section", comparison]
             if len(figure_limits) > 1:
                 tail.append(f"l{row + 1}")
@@ -730,9 +767,10 @@ class _ProfileRun:
                     y_label=self._label("elevation"),
                     title=title,
                     limits=colour_limits,
-                    y_limits=y_limits,
+                    y_limits=elevation_limits,
                     grid=True,
                     symmetric=uses_symmetric_limits(comparison),
+                    x_limits=distance_limits,
                 )
                 self._section_views[key] = view
             else:
@@ -741,7 +779,7 @@ class _ProfileRun:
                     data,
                     title=title,
                     limits=colour_limits,
-                    y_limits=y_limits,
+                    y_limits=elevation_limits,
                 )
             self._finish(
                 view.figure,
@@ -759,49 +797,68 @@ class _ProfileRun:
         for (line_name, index), by_time in self._space_time_values.items():
             line = self._space_time_lines[(line_name, index)]
             selection = self._selections[index]
-            path = self._figure_path(
-                line, index, selection, None, ["space_time"], "value"
-            )
-            if self._reuse(path):
-                continue
-            times = sorted(by_time)
-            if len(times) < 2:
-                raise ProfileStageError(
-                    "PRF space-time views need at least two times for every line."
+            rows = _space_time_rows(self._style, selection.variable)
+            for row, (window, distance_limits, colour_limits) in enumerate(rows):
+                tail = ["space_time"]
+                if len(rows) > 1:
+                    tail.append(f"l{row + 1}")
+                path = self._figure_path(line, index, selection, None, tail, "value")
+                if self._reuse(path):
+                    continue
+                times = sorted(by_time)
+                seconds = np.asarray(
+                    [time.timestamp() for time in times], dtype=np.float64
                 )
-            data = np.vstack([by_time[time] for time in times])
-            time_centres = np.asarray(
-                [mdates.date2num(time) for time in times],  # type: ignore[no-untyped-call]
-                dtype=np.float64,
-            )
-            view = SpaceTimeView.create(
-                _centre_edges(line.distance_m),
-                _centre_edges(time_centres),
-                data,
-                figure_config=self._style,
-                colormap=resolve_colormap("value"),
-                colorbar_label=self._label(
-                    get_variable_spec(selection.variable).label_key
-                ),
-                x_label="Distance along line [m]",
-                y_label="Time",
-                title="",
-            )
-            locator = mdates.AutoDateLocator()  # type: ignore[no-untyped-call]
-            view.axes.yaxis.set_major_locator(locator)
-            view.axes.yaxis.set_major_formatter(
-                mdates.ConciseDateFormatter(locator)  # type: ignore[no-untyped-call]
-            )
-            self._finish(
-                view.figure,
-                view.axes,
-                path,
-                selection.variable,
-                "space_time",
-                times[-1],
-                self._combined_input_fingerprint(),
-                close=True,
-            )
+                mask = time_window_mask(seconds, window)
+                window_times = [
+                    time for time, keep in zip(times, mask, strict=True) if keep
+                ]
+                if len(window_times) < 2:
+                    if window is None:
+                        raise ProfileStageError(
+                            "PRF space-time views need at least two times for "
+                            "every line."
+                        )
+                    self._note(
+                        f"Skipped {path.name}: fewer than two times for line "
+                        f"{line.name!r} inside time_limits row {row + 1}."
+                    )
+                    continue
+                data = np.vstack([by_time[time] for time in window_times])
+                time_centres = np.asarray(
+                    [mdates.date2num(time) for time in window_times],  # type: ignore[no-untyped-call]
+                    dtype=np.float64,
+                )
+                view = SpaceTimeView.create(
+                    _centre_edges(line.distance_m),
+                    _centre_edges(time_centres),
+                    data,
+                    figure_config=self._style,
+                    colormap=resolve_colormap("value"),
+                    colorbar_label=self._label(
+                        get_variable_spec(selection.variable).label_key
+                    ),
+                    x_label="Distance along line [m]",
+                    y_label="Time",
+                    title="",
+                    limits=colour_limits,
+                    x_limits=distance_limits,
+                )
+                locator = mdates.AutoDateLocator()  # type: ignore[no-untyped-call]
+                view.axes.yaxis.set_major_locator(locator)
+                view.axes.yaxis.set_major_formatter(
+                    mdates.ConciseDateFormatter(locator)  # type: ignore[no-untyped-call]
+                )
+                self._finish(
+                    view.figure,
+                    view.axes,
+                    path,
+                    selection.variable,
+                    "space_time",
+                    window_times[-1],
+                    self._combined_input_fingerprint(),
+                    close=True,
+                )
 
     def _record_frame(
         self,
@@ -1162,13 +1219,37 @@ def _limit_rows(
 
 
 def _paired_limits(
-    y_rows: list[LimitRow],
-    colour_rows: list[LimitRow],
-) -> list[tuple[LimitRow, LimitRow]]:
+    first_rows: list[Any],
+    second_rows: list[Any],
+    *,
+    names: tuple[str, str] = ("elevation_limits", "variable_limits"),
+) -> list[tuple[Any, Any]]:
     try:
-        return paired_limits(y_rows, colour_rows)
+        return paired_limits(first_rows, second_rows, names=names)
     except ValueError as error:
         raise ProfileStageError(str(error)) from error
+
+
+def _space_time_rows(
+    style: FigureConfig, variable: str
+) -> list[tuple[TimeWindow | None, LimitRow, LimitRow]]:
+    distance_rows = _limit_rows(
+        style.distance_limits, variable, "value", option="distance_limits"
+    )
+    colour_rows = _limit_rows(
+        style.variable_limits, variable, "value", option="variable_limits"
+    )
+    distance_and_colour = _paired_limits(
+        distance_rows,
+        colour_rows,
+        names=("distance_limits", "variable_limits"),
+    )
+    pairs = _paired_limits(
+        time_window_rows(style.time_limits),
+        distance_and_colour,
+        names=("time_limits", "distance_limits and variable_limits"),
+    )
+    return [(window, distance, colour) for window, (distance, colour) in pairs]
 
 
 def _one_dimensional(

@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import sys
+from datetime import UTC, datetime
 from importlib import import_module
 from pathlib import Path
 from typing import Any
@@ -15,6 +16,7 @@ from d3dplot import __version__
 from d3dplot.analyses.profile import process as profile_process
 from d3dplot.analyses.profile import stage as profile_stage
 from d3dplot.analyses.profile.config import ProfileConfig
+from d3dplot.analyses.profile.limits import time_window_mask
 from d3dplot.analyses.profile.stage import (
     ProfileStageError,
     _check_figure_folders_are_unique,
@@ -145,13 +147,16 @@ def test_limit_rows_use_automatic_limits_for_a_missing_comparison() -> None:
     }
 
     assert _limit_rows(
-        configured, "mean_grain_size_arithmetic", "value", option="y_limits"
+        configured, "mean_grain_size_arithmetic", "value", option="variable_limits"
     ) == [None]
     assert _limit_rows(
-        configured, "bed_level", "difference_time", option="y_limits"
+        configured, "bed_level", "difference_time", option="variable_limits"
     ) == [None]
     assert _limit_rows(
-        configured, "mean_grain_size_arithmetic", "difference_time", option="y_limits"
+        configured,
+        "mean_grain_size_arithmetic",
+        "difference_time",
+        option="variable_limits",
     ) == [
         (None, None),
         (-0.03, 0.03),
@@ -162,7 +167,9 @@ def test_limit_rows_use_automatic_limits_for_a_missing_comparison() -> None:
 def test_limit_rows_accept_null_rows_as_automatic_limits() -> None:
     configured = {"v": {"difference_time": [None, [-0.03, 0.03]]}}
 
-    assert _limit_rows(configured, "v", "difference_time", option="color_limits") == [
+    assert _limit_rows(
+        configured, "v", "difference_time", option="variable_limits"
+    ) == [
         None,
         (-0.03, 0.03),
     ]
@@ -176,6 +183,28 @@ def test_paired_limits_broadcast_one_row_and_reject_mismatched_counts() -> None:
     ]
     with pytest.raises(ProfileStageError, match="same number of rows"):
         _paired_limits([None, None, None], [None, None])
+
+
+@pytest.mark.unit
+def test_time_window_mask_is_inclusive_and_allows_open_ends() -> None:
+    times = [datetime(2021, 1, day, tzinfo=UTC) for day in (1, 2, 3, 4)]
+    seconds = np.asarray([time.timestamp() for time in times])
+
+    assert time_window_mask(
+        seconds, (datetime(2021, 1, 2, tzinfo=UTC), None)
+    ).tolist() == [
+        False,
+        True,
+        True,
+        True,
+    ]
+    assert time_window_mask(seconds, (None, times[1])).tolist() == [
+        True,
+        True,
+        False,
+        False,
+    ]
+    assert time_window_mask(seconds, None).all()
 
 
 def _synthetic_centreline_pli(tmp_path: Path) -> Path:
@@ -296,6 +325,36 @@ def test_profile_plot_renders_figures_from_the_process_caches(
     assert all(
         path.parts[path.parts.index("figures") + 2] == "profile" for path in figures
     )
+
+
+@pytest.mark.integration
+def test_profile_distance_limits_set_the_distance_axis(
+    synthetic_case: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pli_path = _synthetic_centreline_pli(tmp_path)
+    project = _project(
+        synthetic_case,
+        tmp_path / "output",
+        pli_path,
+        {"views": ["profile"], "figure": {"distance_limits": [[0, 100]]}},
+    )
+    run_project(project, executor="serial")
+
+    create_line_view = profile_stage.LineView.create
+    x_limits_seen: list[object] = []
+
+    def record_x_limits(*args: Any, **kwargs: Any) -> Any:
+        x_limits_seen.append(kwargs["x_limits"])
+        return create_line_view(*args, **kwargs)
+
+    monkeypatch.setattr(profile_stage.LineView, "create", record_x_limits)
+    result = _plot_profiles(project)
+
+    assert any(path.suffix == ".png" for path in result.output_paths)
+    assert x_limits_seen
+    assert all(tuple(limit) == (0, 100) for limit in x_limits_seen)
 
 
 @pytest.mark.integration

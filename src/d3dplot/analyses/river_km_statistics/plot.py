@@ -9,7 +9,7 @@ from datetime import UTC, datetime, timedelta, tzinfo
 from hashlib import blake2b
 from importlib import import_module
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, cast
 from urllib.parse import quote
 
 from matplotlib.collections import LineCollection, PolyCollection
@@ -703,8 +703,8 @@ def _value_label(
 
 def _resolve_limits(
     values: AxisLimit
-    | list[AxisLimit]
-    | Mapping[str, Mapping[str, Sequence[AxisLimit]]]
+    | Sequence[AxisLimit | None]
+    | Mapping[str, Mapping[str, Sequence[AxisLimit | None]]]
     | None,
     variable: str,
     comparison: str,
@@ -734,9 +734,7 @@ def _resolve_limits(
             item is None or isinstance(item, (int, float)) for item in values
         ):
             raise ValueError("Axis limits must contain a lower and upper value.")
-        return (values,)
-    if isinstance(values, list):
-        return tuple(values) or (None,)
+        return (cast("AxisLimit", values),)
     return tuple(values) or (None,)
 
 
@@ -1743,7 +1741,7 @@ def _map_limits(
     analysis: RiverKmStatisticsConfig,
     variable: str,
 ) -> AxisLimit | None:
-    configured = analysis.map.color_limits
+    configured = analysis.map.variable_limits
     if configured is None:
         return None
     variable_limits = next(
@@ -1983,9 +1981,9 @@ def _plot_time_average_profiles(
         for statistic in analysis.statistics
     )
     source_fingerprints = tuple(frame.fingerprint for frame in frames)
-    x_limits = _resolve_limits(figure_config.x_limits, variable, "value")
-    y_limits = _resolve_limits(figure_config.y_limits, variable, "value")
-    limit_pairs = _paired_limits(x_limits, y_limits)
+    distance_limits = _resolve_limits(figure_config.distance_limits, variable, "value")
+    variable_limits = _resolve_limits(figure_config.variable_limits, variable, "value")
+    limit_pairs = _paired_limits(distance_limits, variable_limits)
     outputs: list[Path] = []
     reused: list[Path] = []
     for statistic, series in zip(
@@ -3194,17 +3192,17 @@ def _plot_profiles(
     figure_config = project.effective_figure(analysis)
     statistic_text, unit_text = _value_label(variable, statistic, project)
     scale = figure_config.display_scale
-    y_limits = _resolve_limits(
-        figure_config.y_limits,
+    variable_limits = _resolve_limits(
+        figure_config.variable_limits,
         variable,
         comparison,
     )
-    x_limits = _resolve_limits(
-        figure_config.x_limits,
+    distance_limits = _resolve_limits(
+        figure_config.distance_limits,
         variable,
         comparison,
     )
-    limit_pairs = _paired_limits(x_limits, y_limits)
+    limit_pairs = _paired_limits(distance_limits, variable_limits)
     measurement_fingerprints = _measurement_fingerprints(measurement_overlays)
     hooks = project.effective_hooks(analysis)
     # "rebuild" hooks may change the figure, so each image is then built fresh.
@@ -3285,8 +3283,8 @@ def _plot_profiles(
                         "time": frame.time.isoformat(),
                         "variable": variable,
                         "view": view_name,
-                        "x_limits": x_limit,
-                        "y_limits": y_limit,
+                        "distance_limits": x_limit,
+                        "variable_limits": y_limit,
                     },
                     inputs=(
                         _configuration_fingerprint(project, analysis),
@@ -3458,10 +3456,14 @@ def _plot_profile_all_times(
         comparison,
         None,
     )
-    x_limits = _resolve_limits(figure_config.x_limits, variable, comparison)
-    y_limits = _resolve_limits(figure_config.y_limits, variable, comparison)
+    distance_limits = _resolve_limits(
+        figure_config.distance_limits, variable, comparison
+    )
+    variable_limits = _resolve_limits(
+        figure_config.variable_limits, variable, comparison
+    )
     display_zone = _figure_zone(project, layout, simulation, comparison)
-    limit_pairs = _paired_limits(x_limits, y_limits)
+    limit_pairs = _paired_limits(distance_limits, variable_limits)
     outputs: list[Path] = []
     reused: list[Path] = []
     for limit_index, (x_limit, y_limit) in enumerate(limit_pairs):
@@ -4069,19 +4071,19 @@ def _variable_axis_label(
 
 
 def _paired_limits(
-    x_limits: tuple[AxisLimit | None, ...],
-    y_limits: tuple[AxisLimit | None, ...],
+    distance_limits: tuple[AxisLimit | None, ...],
+    variable_limits: tuple[AxisLimit | None, ...],
 ) -> tuple[tuple[AxisLimit | None, AxisLimit | None], ...]:
-    count = max(len(x_limits), len(y_limits))
-    if len(x_limits) not in {1, count} or len(y_limits) not in {1, count}:
+    count = max(len(distance_limits), len(variable_limits))
+    if len(distance_limits) not in {1, count} or len(variable_limits) not in {1, count}:
         raise RiverKmStatisticsPlotError(
             "V-CFG-004",
-            "The number of x_limits and y_limits rows must match.",
+            "The number of distance_limits and variable_limits rows must match.",
         )
     return tuple(
         (
-            x_limits[0] if len(x_limits) == 1 else x_limits[index],
-            y_limits[0] if len(y_limits) == 1 else y_limits[index],
+            distance_limits[0] if len(distance_limits) == 1 else distance_limits[index],
+            variable_limits[0] if len(variable_limits) == 1 else variable_limits[index],
         )
         for index in range(count)
     )
@@ -4191,8 +4193,8 @@ def _line_fingerprint(
     km_set_name: str,
     first: StatisticCacheFrame,
     source_fingerprints: Sequence[str],
-    x_limits: AxisLimit | None,
-    y_limits: AxisLimit | None,
+    distance_limits: AxisLimit | None,
+    variable_limits: AxisLimit | None,
     *,
     extra: Mapping[str, object] | None = None,
 ) -> str:
@@ -4205,8 +4207,8 @@ def _line_fingerprint(
         "statistic": statistic,
         "variable": variable,
         "view": view_name,
-        "x_limits": x_limits,
-        "y_limits": y_limits,
+        "distance_limits": distance_limits,
+        "variable_limits": variable_limits,
     }
     if extra is not None:
         parameters.update(extra)

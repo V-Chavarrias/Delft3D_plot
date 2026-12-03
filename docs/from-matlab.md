@@ -13,8 +13,8 @@ configuration schema with `d3dplot schema` and validate it with
 | `tim` | `times.at` | Use `all`, `last`, explicit dates/times, a range, or one-based indices. |
 | `tim_type` | `times.axis` | Use `hydrodynamic` or `morphological`. |
 | `Ltot_thres` | `active_sediment_thickness_threshold_m` | Analysis-level threshold for the `ba_mor`/`morphological_active_area` quantity; defaults to `0.001` m. |
-| `xlims`, `ylims` | `map.extents`; `figure.x_limits`, `figure.y_limits` | Map extents and line-plot axis limits are distinct settings. |
-| `clims`, comparison-specific colour limits | `color_limits` | Configure per variable and comparison. |
+| `xlims`, `ylims` | `map.extents`; `figure.distance_limits`, `figure.variable_limits` | Map extents and line-plot axis limits are distinct settings. |
+| `clims`, comparison-specific colour limits | `variable_limits` | Configure per variable and comparison. |
 | `filter_lims` | `mask_range` | Masks values outside configured ranges. |
 | `do_vector` | `velocity_vectors` | `scaled` or `normalized` velocity arrows on map2d. |
 | `cmap` | `colormap` | Matplotlib colormap name. |

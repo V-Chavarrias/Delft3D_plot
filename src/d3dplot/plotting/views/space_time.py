@@ -48,6 +48,7 @@ class SpaceTimeView:
         y_label: str,
         title: str,
         limits: tuple[float | None, float | None] | None = None,
+        x_limits: tuple[float | None, float | None] | None = None,
         symmetric: bool = False,
     ) -> SpaceTimeView:
         x_values, y_values, data = _validated_data(km_edges, time_edges, values)
@@ -65,6 +66,10 @@ class SpaceTimeView:
         axes.set_xlabel(x_label)
         axes.set_ylabel(y_label)
         axes.set_title(title)
+        if x_limits is not None:
+            axes.set_xlim(
+                *bounded_limits((float(x_values[0]), float(x_values[-1])), x_limits)
+            )
         mesh.set_clim(*_resolved_limits(data, limits, symmetric=symmetric))
         figure.tight_layout()
         return cls(figure, axes, colorbar, mesh, x_values, y_values, symmetric)
@@ -88,6 +93,20 @@ class SpaceTimeView:
         self.mesh.set_clim(*_resolved_limits(data, limits, symmetric=self.symmetric))
         if title is not None:
             self.axes.set_title(title)
+
+
+def bounded_limits(
+    automatic: tuple[float, float],
+    limits: tuple[float | None, float | None] | None,
+) -> tuple[float, float]:
+    """Return an axis range; a None bound keeps the automatic bound."""
+    if limits is None:
+        return automatic
+    lower, upper = limits
+    return (
+        automatic[0] if lower is None else lower,
+        automatic[1] if upper is None else upper,
+    )
 
 
 def _validated_data(

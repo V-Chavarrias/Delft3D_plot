@@ -4,7 +4,7 @@
 from __future__ import annotations
 
 import os
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, Literal
 
@@ -34,7 +34,7 @@ from d3dplot.config import (
     load_config_data,
     write_resolved_config,
 )
-from d3dplot.config.figure import MapViewConfig
+from d3dplot.config.figure import FigureConfig, MapViewConfig
 from d3dplot.config.measurements import MapMeasurementsConfig
 from d3dplot.config.project import PathsConfig
 from d3dplot.config.selections import (
@@ -325,12 +325,12 @@ def test_overrides_support_dynamic_mapping_keys() -> None:
     config = ProjectConfig.model_validate(_minimal_data())
     updated = apply_overrides(
         config,
-        ["analyses[0].map.color_limits.bed_level.value=[[null, 1]]"],
+        ["analyses[0].map.variable_limits.bed_level.value=[[null, 1]]"],
     )
 
     analysis = updated.analyses[0]
     assert isinstance(analysis, Map2DConfig)
-    assert analysis.map.color_limits == {"bed_level": {"value": [(None, 1.0)]}}
+    assert analysis.map.variable_limits == {"bed_level": {"value": [(None, 1.0)]}}
 
 
 @pytest.mark.unit
@@ -417,6 +417,50 @@ def test_fixed_utc_offset_validation() -> None:
     data["time_zone"] = "+14:01"
     with pytest.raises(ValidationError):
         ProjectConfig.model_validate(data)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("old_key", "replacement"),
+    [
+        ("color_limits", "variable_limits"),
+        ("y_limits", "variable_limits"),
+        ("x_limits", "distance_limits"),
+    ],
+)
+def test_renamed_figure_limit_options_are_rejected_with_replacement(
+    old_key: str, replacement: str
+) -> None:
+    with pytest.raises(ValidationError, match=f"figure.{old_key} was renamed") as error:
+        FigureConfig.model_validate({old_key: [[0, 1]]})
+    assert replacement in str(error.value)
+    assert "(D143)" in str(error.value)
+
+
+@pytest.mark.unit
+def test_time_limits_are_utc_aware_and_open_ended() -> None:
+    figure = FigureConfig.model_validate(
+        {
+            "time_limits": [
+                ["2021-01-01T00:00:00+01:00", "2021-01-02T00:00:00+01:00"],
+                [None, "2021-01-03T00:00:00Z"],
+            ]
+        }
+    )
+    assert figure.time_limits == [
+        (datetime(2020, 12, 31, 23, tzinfo=UTC), datetime(2021, 1, 1, 23, tzinfo=UTC)),
+        (None, datetime(2021, 1, 3, tzinfo=UTC)),
+    ]
+
+
+@pytest.mark.unit
+def test_time_limits_reject_naive_and_reversed_rows() -> None:
+    with pytest.raises(ValidationError, match="timezone-aware"):
+        FigureConfig.model_validate({"time_limits": [["2021-01-01T00:00:00", None]]})
+    with pytest.raises(ValidationError, match="start before end"):
+        FigureConfig.model_validate(
+            {"time_limits": [["2021-01-02T00:00:00Z", "2021-01-01T00:00:00Z"]]}
+        )
 
 
 @pytest.mark.unit

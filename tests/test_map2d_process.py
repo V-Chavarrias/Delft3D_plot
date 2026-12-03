@@ -668,7 +668,7 @@ def test_combined_map2d_and_river_km_share_quantity_reads_and_match_synthetic(
                 "cumulative",
             ],
             "time_series_locations_km": [centres[0]],
-            "figure": FigureConfig(x_limits=[(min(centres), max(centres))]),
+            "figure": FigureConfig(distance_limits=[(min(centres), max(centres))]),
             "diagnostics": ["segment_map", "segment_membership"],
             "time_averages": [
                 TimeAverageConfig(

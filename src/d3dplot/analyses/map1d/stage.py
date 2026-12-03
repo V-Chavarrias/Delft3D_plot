@@ -44,7 +44,14 @@ from d3dplot.analyses.map1d.process import (
     write_map1d_section_cache,
     write_map1d_section_interfaces_cache,
 )
-from d3dplot.analyses.profile.limits import limit_rows, paired_limits
+from d3dplot.analyses.profile.limits import (
+    LimitRow,
+    TimeWindow,
+    limit_rows,
+    paired_limits,
+    time_window_mask,
+    time_window_rows,
+)
 from d3dplot.analyses.river_km_statistics.measurements import (
     ProfileMeasurement,
     load_profile_measurements,
@@ -522,36 +529,81 @@ def _plot_analysis(
                     output_subject = difference_subject(
                         simulation.label, reference.label
                     )
-                for limit_index, (x_limits, y_limits) in enumerate(limit_pairs):
-                    _render_map1d_views(
-                        project=project,
-                        analysis=analysis,
-                        simulation=simulation,
-                        variable=variable,
-                        chain=chain,
-                        chain_name=chain_name,
-                        chain_title=chain_title,
-                        selected_times=display_times,
-                        zone=zone,
-                        compared=compared,
-                        comparison=comparison,
-                        view_names=flat_views,
-                        x_values=x_values,
-                        x_label=x_label,
-                        x_limits=x_limits,
-                        y_limits=y_limits,
-                        limit_folder=(
-                            None if len(limit_pairs) == 1 else f"l{limit_index + 1}"
-                        ),
-                        measurements=measurements,
-                        layout=output_layout,
-                        guard=output_guard,
-                        output_subject=output_subject,
-                        fingerprint=fingerprint,
-                        hooks=hooks,
-                        outputs=outputs,
-                        reused=reused,
+                pair_views = tuple(view for view in flat_views if view != "space_time")
+                if pair_views:
+                    for limit_index, (distance_limits, variable_limits) in enumerate(
+                        limit_pairs
+                    ):
+                        _render_map1d_views(
+                            project=project,
+                            analysis=analysis,
+                            simulation=simulation,
+                            variable=variable,
+                            chain=chain,
+                            chain_name=chain_name,
+                            chain_title=chain_title,
+                            selected_times=display_times,
+                            zone=zone,
+                            compared=compared,
+                            comparison=comparison,
+                            view_names=pair_views,
+                            x_values=x_values,
+                            x_label=x_label,
+                            distance_limits=distance_limits,
+                            variable_limits=variable_limits,
+                            limit_folder=(
+                                None if len(limit_pairs) == 1 else f"l{limit_index + 1}"
+                            ),
+                            measurements=measurements,
+                            layout=output_layout,
+                            guard=output_guard,
+                            output_subject=output_subject,
+                            fingerprint=fingerprint,
+                            hooks=hooks,
+                            outputs=outputs,
+                            reused=reused,
+                        )
+                if "space_time" in flat_views:
+                    space_time_rows = _space_time_triples(
+                        time_window_rows(style.time_limits), limit_pairs
                     )
+                    for row_index, (
+                        window,
+                        distance_limits,
+                        variable_limits,
+                    ) in enumerate(space_time_rows):
+                        _render_map1d_space_time(
+                            project=project,
+                            analysis=analysis,
+                            simulation=simulation,
+                            variable=variable,
+                            chain=chain,
+                            chain_name=chain_name,
+                            chain_title=chain_title,
+                            selected_times=display_times,
+                            zone=zone,
+                            compared=compared,
+                            comparison=comparison,
+                            x_values=x_values,
+                            x_label=x_label,
+                            window=window,
+                            distance_limits=distance_limits,
+                            variable_limits=variable_limits,
+                            limit_folder=(
+                                None
+                                if len(space_time_rows) == 1
+                                else f"l{row_index + 1}"
+                            ),
+                            layout=output_layout,
+                            guard=output_guard,
+                            output_subject=output_subject,
+                            fingerprint=fingerprint,
+                            hooks=hooks,
+                            outputs=outputs,
+                            reused=reused,
+                            messages=messages,
+                            diagnostic=diagnostic,
+                        )
             messages.append(
                 f"map1d processed {simulation.label}/{chain_name}/{variable}."
             )
@@ -582,8 +634,8 @@ def _render_map1d_views(
     view_names: Sequence[str],
     x_values: np.ndarray | None,
     x_label: str,
-    x_limits: tuple[float | None, float | None] | None,
-    y_limits: tuple[float | None, float | None] | None,
+    distance_limits: tuple[float | None, float | None] | None,
+    variable_limits: tuple[float | None, float | None] | None,
     limit_folder: str | None,
     measurements: dict[str, ProfileMeasurement],
     layout: OutputLayout,
@@ -630,8 +682,8 @@ def _render_map1d_views(
                     title=f"{chain_title} - {time_label}",
                     x_label=x_label,
                     y_label=value_label,
-                    x_limits=x_limits,
-                    y_limits=y_limits,
+                    x_limits=distance_limits,
+                    y_limits=variable_limits,
                     x_values=x_values,
                 )
                 measurement = measurements.get(variable.casefold())
@@ -683,8 +735,8 @@ def _render_map1d_views(
                 title=chain_title,
                 x_label=x_label,
                 y_label=value_label,
-                x_limits=x_limits,
-                y_limits=y_limits,
+                x_limits=distance_limits,
+                y_limits=variable_limits,
                 x_values=x_values,
             )
             _finalize(
@@ -703,50 +755,138 @@ def _render_map1d_views(
                 hooks,
             )
             outputs.append(output_path)
-        elif view_name == "space_time":
-            output_path = _figure_path(
-                layout,
-                output_subject,
-                variable,
-                chain_name,
-                view_name,
-                comparison,
-                None,
-                zone=zone,
-                limit_folder=limit_folder,
+
+
+def _space_time_triples(
+    time_windows: list[TimeWindow | None],
+    limit_pairs: tuple[
+        tuple[
+            tuple[float | None, float | None] | None,
+            tuple[float | None, float | None] | None,
+        ],
+        ...,
+    ],
+) -> list[
+    tuple[
+        TimeWindow | None,
+        tuple[float | None, float | None] | None,
+        tuple[float | None, float | None] | None,
+    ]
+]:
+    """Zip time windows with (distance, variable) rows, one space-time figure each."""
+    try:
+        pairs = paired_limits(
+            time_windows,
+            list(limit_pairs),
+            names=("time_limits", "distance_limits and variable_limits"),
+        )
+    except ValueError as error:
+        raise Map1DProcessError(str(error)) from error
+    return [(window, distance, variable) for window, (distance, variable) in pairs]
+
+
+def _render_map1d_space_time(
+    *,
+    project: ProjectConfig,
+    analysis: Map1DConfig,
+    simulation: SimulationConfig,
+    variable: str,
+    chain: Map1DChain,
+    chain_name: str,
+    chain_title: str,
+    selected_times: tuple[datetime, ...],
+    zone: tzinfo,
+    compared: np.ndarray,
+    comparison: str,
+    x_values: np.ndarray | None,
+    x_label: str,
+    window: TimeWindow | None,
+    distance_limits: tuple[float | None, float | None] | None,
+    variable_limits: tuple[float | None, float | None] | None,
+    limit_folder: str | None,
+    layout: OutputLayout,
+    guard: OutputWriteGuard,
+    output_subject: str,
+    fingerprint: str,
+    hooks: list[str],
+    outputs: list[Path],
+    reused: list[Path],
+    messages: list[str],
+    diagnostic: DiagnosticSink | None,
+) -> None:
+    """Draw one space-time view for a display window; too few times in it is skipped."""
+    value_label = axis_label(
+        get_variable_spec(variable).label_key,
+        project.language,
+        datum=project.labels.vertical_datum,
+        extra_dictionaries=project.labels.extra_dictionaries,
+        kind=comparison_label_kind(comparison),
+    )
+    selected_seconds = np.asarray(
+        [time.timestamp() for time in selected_times], dtype=np.float64
+    )
+    mask = time_window_mask(selected_seconds, window)
+    window_times = tuple(
+        time for time, keep in zip(selected_times, mask, strict=True) if keep
+    )
+    if len(window_times) < 2:
+        if window is None:
+            raise Map1DProcessError(
+                "map1d space_time views need at least two times for "
+                f"{simulation.label}/{chain_name}/{variable}."
             )
-            if output_path.exists() and project.replot == "never":
-                reused.append(output_path)
-                continue
-            space_time_view = create_space_time_view(
-                chain,
-                compared,
-                selected_times,
-                figure_config=project.effective_figure(analysis),
-                colormap=resolve_colormap(comparison),
-                colorbar_label=value_label,
-                title=chain_title,
-                x_label=x_label,
-                limits=y_limits,
-                x_values=x_values,
-                symmetric=uses_symmetric_limits(comparison),
-            )
-            _finalize(
-                space_time_view.figure,
-                space_time_view.axes,
-                project,
-                analysis,
-                simulation,
-                variable,
-                comparison,
-                view_name,
-                selected_times[0],
-                output_path,
-                fingerprint,
-                guard,
-                hooks,
-            )
-            outputs.append(output_path)
+        note = (
+            f"Skipped map1d space_time for {simulation.label}/{chain_name}/{variable}/"
+            f"{comparison}: fewer than two times inside time_limits {window}."
+        )
+        messages.append(note)
+        if diagnostic is not None:
+            diagnostic(note)
+        return
+    output_path = _figure_path(
+        layout,
+        output_subject,
+        variable,
+        chain_name,
+        "space_time",
+        comparison,
+        None,
+        zone=zone,
+        limit_folder=limit_folder,
+    )
+    if output_path.exists() and project.replot == "never":
+        reused.append(output_path)
+        return
+    space_time_view = create_space_time_view(
+        chain,
+        compared[mask],
+        window_times,
+        figure_config=project.effective_figure(analysis),
+        colormap=resolve_colormap(comparison),
+        colorbar_label=value_label,
+        title=chain_title,
+        x_label=x_label,
+        limits=variable_limits,
+        x_limits=distance_limits,
+        x_values=x_values,
+        symmetric=uses_symmetric_limits(comparison),
+    )
+    _finalize(
+        space_time_view.figure,
+        space_time_view.axes,
+        project,
+        analysis,
+        simulation,
+        variable,
+        comparison,
+        "space_time",
+        window_times[0],
+        output_path,
+        fingerprint,
+        guard,
+        hooks,
+    )
+    outputs.append(output_path)
 
 
 def _is_layered_variable(variable: str) -> bool:
@@ -780,11 +920,6 @@ def _render_section_chain(
     reused: list[Path],
 ) -> None:
     """Render the section view of one layered variable along one chain."""
-    if project.effective_figure(analysis).x_limits is not None:
-        messages.append(
-            "map1d section views do not apply x_limits; the horizontal axis is "
-            "automatic."
-        )
     own_offset = _display_offset(map_path, simulation.label, messages)
     zone = figure_timezone(
         own_offset=own_offset,
@@ -845,10 +980,22 @@ def _render_section_views(
 ) -> None:
     """Draw one section view per limit row and update it for every time."""
     style = project.effective_figure(analysis)
-    figure_limits = paired_limits(
-        limit_rows(style.y_limits, variable, comparison, option="y_limits"),
-        limit_rows(style.color_limits, variable, comparison, option="color_limits"),
-    )
+    try:
+        figure_limits = [
+            (elevation, distance, colour)
+            for elevation, (distance, colour) in paired_limits(
+                limit_rows(
+                    style.elevation_limits,
+                    variable,
+                    comparison,
+                    option="elevation_limits",
+                ),
+                list(_axis_limit_pairs(style, variable, comparison)),
+                names=("elevation_limits", "distance_limits and variable_limits"),
+            )
+        ]
+    except ValueError as error:
+        raise Map1DProcessError(str(error)) from error
     value_label = axis_label(
         get_variable_spec(variable).label_key,
         project.language,
@@ -865,7 +1012,9 @@ def _render_section_views(
     colormap = resolve_colormap(comparison)
     views: dict[int, SectionView] = {}
     try:
-        for row, (y_limits, colour_limits) in enumerate(figure_limits):
+        for row, (elevation_limits, distance_limits, colour_limits) in enumerate(
+            figure_limits
+        ):
             limit_folder = None if len(figure_limits) == 1 else f"l{row + 1}"
             for index, time in enumerate(times):
                 output_path = _figure_path(
@@ -895,7 +1044,8 @@ def _render_section_views(
                         y_label=elevation_label,
                         title=title,
                         limits=colour_limits,
-                        y_limits=y_limits,
+                        y_limits=elevation_limits,
+                        x_limits=distance_limits,
                         x_values=x_values,
                         symmetric=uses_symmetric_limits(comparison),
                     )
@@ -906,7 +1056,7 @@ def _render_section_views(
                         compared[index],
                         title=title,
                         limits=colour_limits,
-                        y_limits=y_limits,
+                        y_limits=elevation_limits,
                     )
                 _finalize(
                     view.figure,
@@ -1231,55 +1381,28 @@ def _axis_limit_pairs(
     style: FigureConfig,
     variable: str,
     comparison: str,
-) -> tuple[
-    tuple[
-        tuple[float | None, float | None] | None,
-        tuple[float | None, float | None] | None,
-    ],
-    ...,
-]:
-    """Resolve all applicable x/y limit pairs, broadcasting singleton lists."""
-    x_configured = style.x_limits
-    y_configured = style.y_limits
-    x_values = _axis_limit_values(x_configured, variable, comparison)
-    y_values = _axis_limit_values(y_configured, variable, comparison)
-    count = max(len(x_values), len(y_values))
-    if len(x_values) not in {1, count} or len(y_values) not in {1, count}:
-        raise Map1DProcessError(
-            "map1d x_limits and y_limits must have equal row counts or one "
-            "must contain a single broadcast row."
+) -> tuple[tuple[LimitRow, LimitRow], ...]:
+    """Pair distance and variable rows, one figure each; a single row broadcasts."""
+    try:
+        return tuple(
+            paired_limits(
+                limit_rows(
+                    style.distance_limits,
+                    variable,
+                    comparison,
+                    option="distance_limits",
+                ),
+                limit_rows(
+                    style.variable_limits,
+                    variable,
+                    comparison,
+                    option="variable_limits",
+                ),
+                names=("distance_limits", "variable_limits"),
+            )
         )
-    return tuple(
-        (
-            x_values[index if len(x_values) > 1 else 0],
-            y_values[index if len(y_values) > 1 else 0],
-        )
-        for index in range(count)
-    )
-
-
-def _axis_limit_values(
-    configured: object,
-    variable: str,
-    comparison: str,
-) -> list[tuple[float | None, float | None] | None]:
-    """Resolve a list of axis-limit pairs."""
-    if configured is None:
-        return [None]
-    if isinstance(configured, list):
-        if not configured:
-            return [None]
-        return [(pair[0], pair[1]) for pair in configured]
-    if isinstance(configured, dict):
-        variable_limits = configured.get(variable)
-        if isinstance(variable_limits, dict):
-            comparison_limits = variable_limits.get(comparison)
-            if isinstance(comparison_limits, list) and comparison_limits:
-                return [(pair[0], pair[1]) for pair in comparison_limits]
-    raise Map1DProcessError(
-        f"Unsupported map1d axis limits for variable {variable!r} and "
-        f"comparison {comparison!r}."
-    )
+    except ValueError as error:
+        raise Map1DProcessError(str(error)) from error
 
 
 def _match_time_indices(

@@ -17,15 +17,17 @@ from d3dplot.analyses.his.godin import godin_filter
 from d3dplot.analyses.his.measurements import read_his_measurements
 from d3dplot.analyses.his.stage import (
     HisStageError,
+    _figure_rows,
     _interpolate_to_times,
     _read_cache,
     _Run,
     _selected_pairs,
     _Series,
     _station_river_km,
+    _variable_limit_rows,
     _window_std,
     _write_cache,
-    _y_limits,
+    _x_t_rows,
 )
 from d3dplot.config.figure import FigureConfig
 from d3dplot.config.project import PathsConfig, SimulationConfig
@@ -118,18 +120,64 @@ def test_his_all_locations_skip_missing_variables_with_a_note() -> None:
     assert "skipped 3" in run.messages[0]
 
 
-def test_his_y_limits_are_per_variable_and_need_one_row() -> None:
+def test_his_variable_limits_are_per_variable_and_one_figure_per_row() -> None:
     style = FigureConfig.model_validate(
-        {"y_limits": {"gate_height": {"value": [[0, 0.6]]}}}
+        {"variable_limits": {"gate_height": {"value": [[0, 0.6]]}}}
     )
-    assert _y_limits(style, "gate_height", "value") == (0, 0.6)
-    assert _y_limits(style, "crest_level", "value") is None
+    assert _variable_limit_rows(style, "gate_height", "value") == [(0, 0.6)]
+    assert _variable_limit_rows(style, "crest_level", "value") == [None]
 
     two_rows = FigureConfig.model_validate(
-        {"y_limits": {"gate_height": {"value": [[0, 0.6], [0, 1]]}}}
+        {"variable_limits": {"gate_height": {"value": [[None, None], [0, 0.6]]}}}
     )
-    with pytest.raises(HisStageError, match="one row"):
-        _y_limits(two_rows, "gate_height", "value")
+    assert _variable_limit_rows(two_rows, "gate_height", "value") == [
+        (None, None),
+        (0, 0.6),
+    ]
+
+
+def test_his_time_limit_rows_pair_with_variable_rows() -> None:
+    style = FigureConfig.model_validate(
+        {
+            "time_limits": [
+                ["2021-01-01T00:00:00Z", None],
+                [None, "2021-01-02T00:00:00Z"],
+            ],
+            "variable_limits": [[0, 1], [1, 2]],
+        }
+    )
+    rows = _figure_rows(style, "water_level", "value")
+
+    assert [limit for _, limit in rows] == [(0, 1), (1, 2)]
+    assert rows[0][0] == (datetime(2021, 1, 1, tzinfo=UTC), None)
+    assert rows[1][0] == (None, datetime(2021, 1, 2, tzinfo=UTC))
+
+
+def test_his_x_t_distance_limits_pair_with_variable_rows_and_windows() -> None:
+    style = FigureConfig.model_validate(
+        {
+            "time_limits": [
+                ["2021-01-01T00:00:00Z", None],
+                [None, "2021-01-02T00:00:00Z"],
+            ],
+            "distance_limits": [[0, 10]],
+            "variable_limits": [[0, 1], [1, 2]],
+        }
+    )
+    rows = _x_t_rows(style, "water_level")
+
+    assert rows == [
+        (
+            (datetime(2021, 1, 1, tzinfo=UTC), None),
+            (0, 10),
+            (0, 1),
+        ),
+        (
+            (None, datetime(2021, 1, 2, tzinfo=UTC)),
+            (0, 10),
+            (1, 2),
+        ),
+    ]
 
 
 def test_interpolate_bridges_coarser_source_and_leaves_outside_nan() -> None:

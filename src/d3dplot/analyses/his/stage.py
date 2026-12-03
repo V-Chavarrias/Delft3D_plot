@@ -28,7 +28,14 @@ from d3dplot.analyses.his.measurements import (
     HisMeasurementCatalogue,
     read_his_measurements,
 )
-from d3dplot.analyses.profile.limits import limit_rows
+from d3dplot.analyses.profile.limits import (
+    LimitRow,
+    TimeWindow,
+    limit_rows,
+    paired_limits,
+    time_window_mask,
+    time_window_rows,
+)
 from d3dplot.config.figure import FigureConfig
 from d3dplot.config.project import ProjectConfig, SimulationConfig
 from d3dplot.config.selections import LayersSelection
@@ -1299,33 +1306,43 @@ def _write_figure(
     replot: str,
     fingerprint: str,
 ) -> None:
-    if _reuse_existing(run, path, replot):
-        return
-    view = _line_figure(
-        lines,
-        title=title,
-        y_label=y_label,
-        zone=zone,
-        style=style,
-        y_limits=_y_limits(style, variable, comparison),
-    )
-    first_time = min(float(np.min(line.time_seconds)) for line in lines)
-    _finalize(
-        project,
-        run,
-        figure=view.figure,
-        axes=view.axes,
-        path=path,
-        view_name="line",
-        comparison=comparison,
-        variable=variable,
-        simulation_label=simulation_label,
-        time_seconds=first_time,
-        style=style,
-        hooks=hooks,
-        guard=guard,
-        fingerprint=fingerprint,
-    )
+    rows = _figure_rows(style, variable, comparison)
+    for row, (window, y_limits) in enumerate(rows):
+        row_path = path if len(rows) == 1 else path.parent / f"l{row + 1}" / path.name
+        if _reuse_existing(run, row_path, replot):
+            continue
+        shown = _lines_in_window(lines, window)
+        if not shown:
+            run.messages.append(
+                f"HIS line skipped for {variable} of {simulation_label!r}: no data "
+                f"in time_limits row {row + 1}."
+            )
+            continue
+        view = _line_figure(
+            shown,
+            title=title,
+            y_label=y_label,
+            zone=zone,
+            style=style,
+            x_limits=_display_window(window, zone),
+            y_limits=y_limits,
+        )
+        _finalize(
+            project,
+            run,
+            figure=view.figure,
+            axes=view.axes,
+            path=row_path,
+            view_name="line",
+            comparison=comparison,
+            variable=variable,
+            simulation_label=simulation_label,
+            time_seconds=min(float(np.min(line.time_seconds)) for line in shown),
+            style=style,
+            hooks=hooks,
+            guard=guard,
+            fingerprint=fingerprint,
+        )
 
 
 def _reuse_existing(run: _Run, path: Path, replot: str) -> bool:
@@ -1544,62 +1561,77 @@ def _plot_x_t(
             time=None,
             zone=zone,
         )
-        if _reuse_existing(run, path, replot):
-            continue
-        try:
-            km_edges, _ = centres_to_edges(
-                [km_of[(simulation_label, m.station_name)] for m in ordered]
+        all_values = np.column_stack([m.values for m in ordered])
+        rows = _x_t_rows(style, variable)
+        for row, (window, distance_limits, colour_limits) in enumerate(rows):
+            row_path = (
+                path if len(rows) == 1 else path.parent / f"l{row + 1}" / path.name
             )
-            time_edges, _ = centres_to_edges(_display_dates(times, zone))
-        except RiverKmGeometryError as error:
-            raise HisStageError(
-                f"HIS x_t needs distinct, increasing river km and times: {error}"
-            ) from error
-        values = np.column_stack([m.values for m in ordered])
-        view = SpaceTimeView.create(
-            km_edges,
-            time_edges,
-            values,
-            figure_config=style,
-            colormap=default_colormap("value"),
-            colorbar_label=_y_label(project, variable, "value"),
-            x_label="River km",
-            y_label="Time",
-            title=simulation_label,
-        )
-        locator = mdates.AutoDateLocator()  # type: ignore[no-untyped-call]
-        view.axes.yaxis.set_major_locator(locator)
-        view.axes.yaxis.set_major_formatter(
-            mdates.ConciseDateFormatter(locator)  # type: ignore[no-untyped-call]
-        )
-        view.figure.tight_layout()
-        fingerprint = _figure_fingerprint(
-            analysis,
-            comparison="value",
-            variable=variable,
-            stations=[m.station_name for m in ordered],
-            layer=layer,
-            style=style,
-            zone=zone,
-            inputs=[*(m.fingerprint for m in ordered), river_fingerprint],
-            options={"view": "x_t"},
-        )
-        _finalize(
-            project,
-            run,
-            figure=view.figure,
-            axes=view.axes,
-            path=path,
-            view_name="x_t",
-            comparison="value",
-            variable=variable,
-            simulation_label=simulation_label,
-            time_seconds=float(times[0]),
-            style=style,
-            hooks=hooks,
-            guard=guard,
-            fingerprint=fingerprint,
-        )
+            if _reuse_existing(run, row_path, replot):
+                continue
+            mask = time_window_mask(times, window)
+            if int(np.count_nonzero(mask)) < 2:
+                run.messages.append(
+                    f"{skipped} for time_limits row {row + 1}: it needs at least two "
+                    "times in the window."
+                )
+                continue
+            window_times = times[mask]
+            try:
+                km_edges, _ = centres_to_edges(
+                    [km_of[(simulation_label, m.station_name)] for m in ordered]
+                )
+                time_edges, _ = centres_to_edges(_display_dates(window_times, zone))
+            except RiverKmGeometryError as error:
+                raise HisStageError(
+                    f"HIS x_t needs distinct, increasing river km and times: {error}"
+                ) from error
+            view = SpaceTimeView.create(
+                km_edges,
+                time_edges,
+                all_values[mask],
+                figure_config=style,
+                colormap=default_colormap("value"),
+                colorbar_label=_y_label(project, variable, "value"),
+                x_label="River km",
+                y_label="Time",
+                title=simulation_label,
+                limits=colour_limits,
+                x_limits=distance_limits,
+            )
+            locator = mdates.AutoDateLocator()  # type: ignore[no-untyped-call]
+            view.axes.yaxis.set_major_locator(locator)
+            view.axes.yaxis.set_major_formatter(
+                mdates.ConciseDateFormatter(locator)  # type: ignore[no-untyped-call]
+            )
+            view.figure.tight_layout()
+            fingerprint = _figure_fingerprint(
+                analysis,
+                comparison="value",
+                variable=variable,
+                stations=[m.station_name for m in ordered],
+                layer=layer,
+                style=style,
+                zone=zone,
+                inputs=[*(m.fingerprint for m in ordered), river_fingerprint],
+                options={"view": "x_t"},
+            )
+            _finalize(
+                project,
+                run,
+                figure=view.figure,
+                axes=view.axes,
+                path=row_path,
+                view_name="x_t",
+                comparison="value",
+                variable=variable,
+                simulation_label=simulation_label,
+                time_seconds=float(window_times[0]),
+                style=style,
+                hooks=hooks,
+                guard=guard,
+                fingerprint=fingerprint,
+            )
 
 
 def _river_km_points(path: Path) -> tuple[RiverKmPoint, ...]:
@@ -1638,15 +1670,70 @@ def _station_river_km(
     return km_of
 
 
-def _y_limits(
+def _figure_rows(
     style: FigureConfig, variable: str, comparison: str
-) -> tuple[float | None, float | None] | None:
-    rows = limit_rows(style.y_limits, variable, comparison, option="y_limits")
-    if len(rows) != 1:
-        raise HisStageError(
-            f"HIS y_limits for {variable!r} need one row; got {len(rows)}."
+) -> list[tuple[TimeWindow | None, LimitRow]]:
+    # One figure per paired (time window, variable limit) row.
+    return paired_limits(
+        time_window_rows(style.time_limits),
+        _variable_limit_rows(style, variable, comparison),
+        names=("time_limits", "variable_limits"),
+    )
+
+
+def _x_t_rows(
+    style: FigureConfig, variable: str
+) -> list[tuple[TimeWindow | None, LimitRow, LimitRow]]:
+    # One figure per paired (time window, river-km limit, variable limit) row. The
+    # river-km limit is in kilometres, the same unit as the x axis.
+    distance_and_colour = paired_limits(
+        limit_rows(style.distance_limits, variable, "value", option="distance_limits"),
+        _variable_limit_rows(style, variable, "value"),
+        names=("distance_limits", "variable_limits"),
+    )
+    return [
+        (window, distance, colour)
+        for window, (distance, colour) in paired_limits(
+            time_window_rows(style.time_limits),
+            distance_and_colour,
+            names=("time_limits", "distance_limits and variable_limits"),
         )
-    return rows[0]
+    ]
+
+
+def _lines_in_window(lines: list[_Line], window: TimeWindow | None) -> list[_Line]:
+    shown: list[_Line] = []
+    for line in lines:
+        mask = time_window_mask(line.time_seconds, window)
+        if np.any(mask):
+            shown.append(
+                replace(
+                    line,
+                    time_seconds=line.time_seconds[mask],
+                    values=line.values[mask],
+                )
+            )
+    return shown
+
+
+def _display_window(
+    window: TimeWindow | None, zone: timezone
+) -> tuple[float | None, float | None] | None:
+    if window is None:
+        return None
+    start, end = window
+    return (
+        None if start is None else _display_date(start, zone),
+        None if end is None else _display_date(end, zone),
+    )
+
+
+def _variable_limit_rows(
+    style: FigureConfig, variable: str, comparison: str
+) -> list[LimitRow]:
+    return limit_rows(
+        style.variable_limits, variable, comparison, option="variable_limits"
+    )
 
 
 def _line_figure(
@@ -1656,6 +1743,7 @@ def _line_figure(
     y_label: str,
     zone: timezone,
     style: FigureConfig,
+    x_limits: tuple[float | None, float | None] | None,
     y_limits: tuple[float | None, float | None] | None,
 ) -> LineView:
     # Each line has its own time axis, so the first line sets the template and the
@@ -1672,6 +1760,7 @@ def _line_figure(
         y_label=y_label,
         title=title,
         show_legend=False,
+        x_limits=x_limits,
         y_limits=y_limits,
     )
     locator = mdates.AutoDateLocator()  # type: ignore[no-untyped-call]
@@ -1708,3 +1797,7 @@ def _display_dates(time_seconds: np.ndarray, zone: timezone) -> np.ndarray:
     ]
     dates = mdates.date2num(wall_clock)  # type: ignore[no-untyped-call]
     return np.asarray(dates, dtype=np.float64)
+
+
+def _display_date(instant: datetime, zone: timezone) -> float:
+    return float(_display_dates(np.asarray([instant.timestamp()]), zone)[0])

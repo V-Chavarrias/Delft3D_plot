@@ -3,10 +3,18 @@
 
 from __future__ import annotations
 
-from typing import Any, TypeAlias
+from datetime import datetime
+from typing import Any, TypeAlias, TypeVar
+
+import numpy as np
 
 # (lower, upper) limits; None for a bound means automatic.
 LimitRow: TypeAlias = tuple[float | None, float | None] | None
+# (start, end) display window in UTC; None for an open end.
+TimeWindow: TypeAlias = tuple[datetime | None, datetime | None]
+
+_First = TypeVar("_First")
+_Second = TypeVar("_Second")
 
 
 def limit_rows(
@@ -41,20 +49,43 @@ def limit_rows(
 
 
 def paired_limits(
-    y_rows: list[LimitRow],
-    colour_rows: list[LimitRow],
-) -> list[tuple[LimitRow, LimitRow]]:
-    """Pair elevation and colour limits; one row applies to every figure."""
-    if len(y_rows) == 1:
-        y_rows = y_rows * len(colour_rows)
-    if len(colour_rows) == 1:
-        colour_rows = colour_rows * len(y_rows)
-    if len(y_rows) != len(colour_rows):
+    first_rows: list[_First],
+    second_rows: list[_Second],
+    *,
+    names: tuple[str, str] = ("elevation_limits", "variable_limits"),
+) -> list[tuple[_First, _Second]]:
+    """Pair two lists of limit rows; one row applies to every figure."""
+    if len(first_rows) == 1:
+        first_rows = first_rows * len(second_rows)
+    if len(second_rows) == 1:
+        second_rows = second_rows * len(first_rows)
+    if len(first_rows) != len(second_rows):
         raise ValueError(
-            "PRF section y_limits and color_limits need the same number of rows, or "
-            f"one row for every figure; got {len(y_rows)} and {len(colour_rows)}."
+            f"{names[0]} and {names[1]} need the same number of rows, or one row "
+            "for every figure; got "
+            f"{len(first_rows)} and {len(second_rows)}."
         )
-    return list(zip(y_rows, colour_rows, strict=True))
+    return list(zip(first_rows, second_rows, strict=True))
+
+
+def time_window_rows(configured: list[TimeWindow] | None) -> list[TimeWindow | None]:
+    """Return the display windows, one figure per window; None means the full span."""
+    if configured is None:
+        return [None]
+    return list(configured)
+
+
+def time_window_mask(seconds: np.ndarray, window: TimeWindow | None) -> np.ndarray:
+    """Return which UTC epoch-second times fall inside a window (ends inclusive)."""
+    mask = np.ones(seconds.shape, dtype=bool)
+    if window is None:
+        return mask
+    start, end = window
+    if start is not None:
+        mask &= seconds >= start.timestamp()
+    if end is not None:
+        mask &= seconds <= end.timestamp()
+    return mask
 
 
 def _limit_pairs(rows: list[Any]) -> list[LimitRow]:

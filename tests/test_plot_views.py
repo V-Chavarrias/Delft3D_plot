@@ -214,6 +214,35 @@ def test_space_time_view_uses_kilometre_and_time_edges() -> None:
     plt.close(view.figure)
 
 
+def test_space_time_view_applies_river_km_x_limits_with_open_bound() -> None:
+    first = datetime(2024, 1, 1, tzinfo=UTC)
+    times = np.array(
+        [
+            first.timestamp(),
+            (first + timedelta(days=1)).timestamp(),
+            (first + timedelta(days=3)).timestamp(),
+        ]
+    )
+    view = SpaceTimeView.create(
+        np.array([1.0, 2.0, 3.0]),
+        times,
+        np.array([[1.0, 2.0], [3.0, 4.0]]),
+        figure_config=FigureConfig(),
+        colormap="viridis",
+        colorbar_label="value",
+        x_label="km",
+        y_label="time",
+        title="space-time",
+        x_limits=(1.5, None),
+    )
+    try:
+        left, right = view.axes.get_xlim()
+        assert left == pytest.approx(1.5)
+        assert right == pytest.approx(3.0)
+    finally:
+        plt.close(view.figure)
+
+
 @pytest.mark.mpl
 @pytest.mark.mpl_image_compare
 def test_stacked_fraction_profile_image_baseline() -> Figure:

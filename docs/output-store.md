@@ -118,7 +118,7 @@ Profile images are stored below `figures/<series>/profile/<simulation>/<variable
 so every profile analysis writes into the same `profile` folder and the variable separates them.
 Within that, the optional selection folder (for example `layer-2`), the comparison folder
 (`value`, `difference_time`, `difference_simulation`), an optional limit-set folder
-`l<n>/` when several `y_limits` rows are given, and the time as the filename, for
+`l<n>/` when several limit rows are given, and the time as the filename, for
 example `value/20020101T080255.366337.png`. Two profile analyses that would write the same
 variable, line, selection and view folders are rejected. Section figures use
 `<line>/[<selection>/]section/<comparison>/[l<n>/]` and space-time figures

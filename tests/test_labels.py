@@ -136,6 +136,15 @@ def test_axis_label_follows_the_comparison_kind(comparison: str, expected: str) 
 
 
 @pytest.mark.unit
+def test_gate_height_is_an_elevation_in_the_vertical_datum() -> None:
+    value = label("gate_height", "en", LabelKind.VALUE, datum="+NAP")
+    difference = label("gate_height", "en", LabelKind.DIFFERENCE, datum="+NAP")
+
+    assert value.text == "gate height [m+NAP]"
+    assert difference.text == "difference in gate height [m]"
+
+
+@pytest.mark.unit
 def test_label_scale_fraction_and_special_units() -> None:
     scaled = label("eta", "nl", LabelKind.DIFFERENCE, scale=0.001)
     fraction = label("lyrfrac", "en", LabelKind.VALUE, fraction=3)

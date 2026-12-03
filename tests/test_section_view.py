@@ -166,6 +166,28 @@ def test_nan_values_are_masked_and_shape_changes_are_rejected() -> None:
 
 
 @pytest.mark.unit
+def test_x_limits_override_one_bound_of_the_distance_axis() -> None:
+    view = SectionView.create(
+        np.array([0.0, 1.0]),
+        np.array([1.0, 2.0]),
+        np.array([[0.0, 1.0, 3.0], [0.0, 2.0, 3.0]]),
+        np.array([[1.0, 2.0], [3.0, 4.0]]),
+        colormap="viridis",
+        colorbar_label="value",
+        x_label="distance",
+        y_label="elevation",
+        title="section",
+        x_limits=(0.5, None),
+    )
+    try:
+        left, right = view.axes.get_xlim()
+        assert left == pytest.approx(0.5)
+        assert right == pytest.approx(2.0)
+    finally:
+        plt.close(view.figure)
+
+
+@pytest.mark.unit
 def test_y_limits_override_one_or_both_bounds_of_the_elevation_axis() -> None:
     values = np.array([[1.0, 2.0], [3.0, 4.0]])
     edges = np.array([[0.0, 1.0, 3.0], [0.0, 2.0, 3.0]])

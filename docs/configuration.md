@@ -116,7 +116,7 @@ subtracts the reference simulation (`reference_simulation`) at the matching time
 differences are available for the `profile` and `section` views; `difference_simulation`
 is not available for `section`. `figure.show_initial` defaults to `false`, so the
 first selected time is omitted; set it to `true` to include it. It applies to the `profile`
-view only and has no effect on `section`. `figure.y_limits` (a list, or a dictionary keyed by
+view only and has no effect on `section`. `figure.variable_limits` (a list, or a dictionary keyed by
 variable and comparison) sets the vertical axis of each profile figure. A list with
 several rows draws one figure per row, in its own `l<n>/` folder.
 
@@ -129,13 +129,13 @@ time, so the initial time is skipped unless `figure.show_initial` is `true`.
 
 A `section` view (`views: [section]`, with `vertical: all`) draws the layers as coloured
 bands along the line. Sediment variables use the bed layers, other variables the water
-column. `figure.color_limits` sets the colour scale per variable and comparison, and
-takes one row per figure (a single row applies to every `y_limits` row). Example:
+column. `figure.variable_limits` sets the colour scale per variable and comparison, and
+takes one row per figure (a single row applies to every `elevation_limits` row). Example:
 
 ```yaml
 figure:
-  y_limits: [[null, null], [-2, 6]]
-  color_limits:
+  elevation_limits: [[null, null], [-2, 6]]
+  variable_limits:
     mean_grain_size_arithmetic:
       difference_time: [[-0.03, 0.03]]
 ```
@@ -144,13 +144,25 @@ Limit rows are checked when the configuration is loaded:
 
 - An empty row list (`[]`, or an empty comparison list in the dictionary form) is
   rejected (V-CFG-001). Use `null` for automatic limits.
-- A section figure pairs `y_limits` and `color_limits` one row per figure, for every
+- A section figure pairs `elevation_limits` and `variable_limits` one row per figure, for every
   variable and comparison. A single row on either side applies to all figures.
   Otherwise the counts must match; a mismatch is an error (V-CFG-005) and stops the run.
 - A dictionary form with no entry for a variable or comparison that the analysis uses
   gets automatic limits for it. Validation reports this as a warning (V-CFG-006) that
   names the missing entries. A flat list applies to every variable and comparison, so
   it never triggers V-CFG-006.
+- `figure.time_limits` is a list of `[start, end]` rows of timezone-aware ISO datetimes,
+  with `null` for an open end. A naive datetime or a start that is not before its end is
+  rejected (V-CFG-007). Each row is a display window: it zooms the time axis (HIS `line`)
+  or the vertical time axis (HIS `x_t`, profile `space_time`, map1d `space_time`), and
+  never changes the data, `times` or the `difference_time` baseline. Profile `line` views
+  do not read `time_limits`, because their horizontal axis is distance. With several
+  rows, each figure goes in its own `l<n>/` folder. A window with fewer than two times is
+  skipped with a note in the `.dia` file, unless it is the full span, which is an error.
+  Window rows pair with the other limit rows as section figures do: one row on either side
+  applies to all, otherwise the counts must match (V-CFG-008). For HIS `line` the other
+  side is `variable_limits`; for `x_t`, profile `space_time` and map1d `space_time` it is
+  the (distance, colour) rows.
 
 `language` selects English (`en`), Dutch (`nl`), or Spanish (`es`) labels.
 `labels.vertical_datum` controls the datum shown for reference elevations, and
@@ -206,7 +218,11 @@ analyses:
   compared sample.
 - `views` (default `[line]`):
   - `line`: `his/<variable>/<location>/<comparison>/all_times.png`, one line per simulation.
-    Non-station locations go to the group folders above.
+    Non-station locations go to the group folders above. `figure.variable_limits` (a list, or a
+    dictionary keyed by variable and comparison) sets the vertical axis. A list with
+    several rows draws one figure per row, in its own `l<n>/` folder, as for `profile`.
+    Example: `variable_limits: {gate_height: {value: [[null, null], [0, 0.6]]}}` gives
+    `gate_height/structures/<name>/value/l1/` (automatic axis) and `l2/` (0 to 0.6).
   - `all_stations`: one figure per simulation and variable, one line per station.
   - `convergence`: the standard deviation of each station's raw values over the last
     `convergence_time` (default `1 h`) before each simulation's final time. It is
@@ -280,7 +296,7 @@ analyses:
         time_tolerance: 30 days
         spatial_margin_m: 1000
         mosaic: first
-        color_limits_from_measurements: true
+        variable_limits_from_measurements: true
         polygon_filters:
           preset: rws_vakken
 ```
@@ -296,7 +312,7 @@ timestamp. Polygon values can be filtered with explicit
 fields or the `rws_vakken` preset. Time differences match polygons by ID, then
 geometry, then record order with a count check; simulation differences do not
 display measurements. Measurements appear in a side-by-side panel sharing the
-model's colormap and limits. `color_limits_from_measurements` uses measurement
+model's colormap and limits. `variable_limits_from_measurements` uses measurement
 values for automatically selected limits. Set `project.crs` when the model grid
 does not provide a usable CRS; measurement plotting does not infer the map CRS
 from the measurement files.
@@ -430,9 +446,9 @@ for small ranges and Matlab-style exponential numbers (`5e+04`, `1.5e+05`) once 
 10000 in magnitude, chosen from the drawn ticks; the same applies to the 2D `profile` section.
 The view makes one figure per chain,
 time and comparison. Its `comparisons` are `value` and `difference_time` only.
-`figure.y_limits` sets the elevation axis and `figure.color_limits` the colour scale,
-as for the 2D section view. This differs from `space_time`, where `y_limits` sets the
-colour scale. `figure.x_limits` is ignored with a message. A list that mixes layered
+`figure.elevation_limits` sets the elevation axis and `figure.variable_limits` the colour scale,
+as for the 2D section view. This differs from `space_time`, where `variable_limits` sets the
+colour scale. `figure.distance_limits` sets the distance axis, as for the line views. A list that mixes layered
 and flat variables draws the layered ones in `section` and skips flat variables for
 `section` with a message, and the reverse for the other views.
 
@@ -447,8 +463,8 @@ use the same fingerprint and `reprocess` policy as the flat map1d caches. The
 returns `(project_config, report)`. Pydantic errors become `V-CFG-001` issues
 and return `None` for the project; otherwise, the validated project is returned
 along with static checks for the reference simulation, duplicate simulation
-labels or output roots, and matching row counts when both `figure.x_limits` and
-`figure.y_limits` are configured as lists. Use `report.is_valid`,
+labels or output roots, and matching row counts when both `figure.distance_limits` and
+`figure.variable_limits` are configured as lists. Use `report.is_valid`,
 `report.to_text()`, or `report.to_json()` to inspect the result.
 `validate_project_config(config)` runs the static checks on an already
 validated `ProjectConfig`.

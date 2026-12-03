@@ -154,6 +154,7 @@ def create_space_time_view(
     x_label: str = "Distance [m]",
     y_label: str = "Time",
     limits: tuple[float | None, float | None] | None = None,
+    x_limits: tuple[float | None, float | None] | None = None,
     x_values: np.ndarray | None = None,
     symmetric: bool = False,
 ) -> SpaceTimeView:
@@ -178,6 +179,7 @@ def create_space_time_view(
         y_label=y_label,
         title=title,
         limits=limits,
+        x_limits=x_limits,
         symmetric=symmetric,
     )
     locator = mdates.AutoDateLocator()  # type: ignore[no-untyped-call]
@@ -200,6 +202,7 @@ def create_section_view(
     title: str,
     limits: tuple[float | None, float | None] | None = None,
     y_limits: tuple[float | None, float | None] | None = None,
+    x_limits: tuple[float | None, float | None] | None = None,
     x_values: np.ndarray | None = None,
     symmetric: bool = False,
 ) -> SectionView:
@@ -216,6 +219,7 @@ def create_section_view(
         y_label=y_label,
         title=title,
         limits=limits,
+        x_limits=x_limits,
         y_limits=y_limits,
         grid=True,
         symmetric=symmetric,

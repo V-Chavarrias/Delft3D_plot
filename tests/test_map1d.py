@@ -447,8 +447,8 @@ def test_map1d_display_offset_follows_the_map_time_units(
 def test_map1d_axis_limit_sets_are_pairwise() -> None:
     limits = _axis_limit_pairs(
         FigureConfig(
-            x_limits=[(0, 10), (20, 30)],
-            y_limits=[(-1, 1), (-2, 2)],
+            distance_limits=[(0, 10), (20, 30)],
+            variable_limits=[(-1, 1), (-2, 2)],
         ),
         "bed_level",
         "value",

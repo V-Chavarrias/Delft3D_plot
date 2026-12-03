@@ -5,11 +5,22 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
+from typing import Any
 
 from pydantic import ValidationError
+from pydantic_core import ErrorDetails
 
+from d3dplot.analyses.his.config import HisConfig
+from d3dplot.analyses.map1d.config import Map1DConfig
 from d3dplot.analyses.profile.config import ProfileConfig
-from d3dplot.analyses.profile.limits import limit_rows, paired_limits
+from d3dplot.analyses.profile.limits import (
+    LimitRow,
+    limit_rows,
+    paired_limits,
+    time_window_rows,
+)
+from d3dplot.analyses.river_km_statistics.config import RiverKmStatisticsConfig
+from d3dplot.config.figure import FigureConfig, TimeLimitError
 from d3dplot.config.project import ProjectConfig
 from d3dplot.store.guard import OutputWriteGuard
 from d3dplot.store.layout import OUTPUT_MARKER_NAME, resolve_output_root
@@ -23,19 +34,31 @@ def validate_config(data: object) -> tuple[ProjectConfig | None, ValidationRepor
     try:
         config = ProjectConfig.model_validate(data)
     except ValidationError as error:
-        issues = tuple(
-            ValidationIssue(
-                code="V-CFG-001",
-                level="error",
-                location=_format_location(detail["loc"], data=data),
-                message=detail["msg"],
-                hint="Correct the value at this location or remove unsupported fields.",
-            )
-            for detail in error.errors()
-        )
+        issues = tuple(_schema_issue(detail, data=data) for detail in error.errors())
         return None, ValidationReport(issues)
 
     return config, validate_project_config(config)
+
+
+def _schema_issue(detail: ErrorDetails, *, data: object) -> ValidationIssue:
+    if isinstance(detail.get("ctx", {}).get("error"), TimeLimitError):
+        return ValidationIssue(
+            code="V-CFG-007",
+            level="error",
+            location=_format_location(detail["loc"], data=data),
+            message=detail["msg"],
+            hint=(
+                "Use timezone-aware ISO datetimes with start before end, or null for "
+                "an open end."
+            ),
+        )
+    return ValidationIssue(
+        code="V-CFG-001",
+        level="error",
+        location=_format_location(detail["loc"], data=data),
+        message=detail["msg"],
+        hint="Correct the value at this location or remove unsupported fields.",
+    )
 
 
 def validate_project_config(config: ProjectConfig) -> ValidationReport:
@@ -43,8 +66,7 @@ def validate_project_config(config: ProjectConfig) -> ValidationReport:
     issues: list[ValidationIssue] = []
     _check_reference_simulation(config, issues)
     _check_simulation_labels_and_output_roots(config, issues)
-    _check_axis_limit_rows(config, issues)
-    _check_section_limit_rows(config, issues)
+    _check_limit_rows(config, issues)
     _check_limit_coverage(config, issues)
     _check_grain_size_fraction_selections(config, issues)
     return ValidationReport(tuple(issues))
@@ -288,80 +310,280 @@ def _append_output_root_issue(
     )
 
 
-def _check_axis_limit_rows(
-    config: ProjectConfig,
-    issues: list[ValidationIssue],
-) -> None:
-    for index, analysis in enumerate(config.analyses):
-        figure = config.effective_figure(analysis)
-        x_limits = figure.x_limits
-        y_limits = figure.y_limits
-        if (
-            isinstance(x_limits, list)
-            and isinstance(y_limits, list)
-            and len(x_limits) != len(y_limits)
-        ):
+_PAIRING_HINT = "Use one row for every figure, or one row per figure in both options."
+_RIVER_KM_DISTANCE_VIEWS = frozenset({"profile", "profile_all_times", "space_time"})
+
+
+class _LimitRowPairing:
+    """Pairs limit rows as the figures pair them and reports mismatches per code."""
+
+    def __init__(self, location: str) -> None:
+        self._location = location
+        self._mismatches: dict[tuple[str, str, str, int, int], list[str]] = {}
+
+    def rows(
+        self, configured: object, option: str, variable: str, comparison: str
+    ) -> list[LimitRow]:
+        return limit_rows(configured, variable, comparison, option=option)
+
+    def pair(
+        self,
+        code: str,
+        first_name: str,
+        first_rows: list[Any],
+        second_name: str,
+        second_rows: list[Any],
+        label: str,
+    ) -> list[tuple[Any, Any]] | None:
+        try:
+            return paired_limits(
+                first_rows, second_rows, names=(first_name, second_name)
+            )
+        except ValueError:
+            key = (code, first_name, second_name, len(first_rows), len(second_rows))
+            self._mismatches.setdefault(key, []).append(label)
+            return None
+
+    def report(self, issues: list[ValidationIssue]) -> None:
+        for (
+            code,
+            first_name,
+            second_name,
+            first_count,
+            second_count,
+        ), labels in self._mismatches.items():
             issues.append(
                 ValidationIssue(
-                    code="V-CFG-004",
+                    code=code,
                     level="error",
-                    location=f"analyses[{index}].figure",
+                    location=self._location,
                     message=(
-                        f"x_limits has {len(x_limits)} row(s), but y_limits has "
-                        f"{len(y_limits)} row(s)."
+                        f"{first_name} has {first_count} row(s) and {second_name} has "
+                        f"{second_count} row(s) for {', '.join(labels)}; they need the "
+                        "same number of rows, or one row."
                     ),
-                    hint=(
-                        "Use the same number of rows for x_limits and y_limits, "
-                        "or configure dictionary forms."
-                    ),
+                    hint=_PAIRING_HINT,
                 )
             )
 
 
-def _check_section_limit_rows(
+def _check_limit_rows(
     config: ProjectConfig,
     issues: list[ValidationIssue],
 ) -> None:
-    """Section figures pair y_limits and color_limits rows one figure each."""
+    """Limit rows must pair as the figures pair them (V-CFG-004, -005 and -008)."""
     for index, analysis in enumerate(config.analyses):
-        if not isinstance(analysis, ProfileConfig) or "section" not in analysis.views:
-            continue
+        location = f"analyses[{index}].figure"
         figure = config.effective_figure(analysis)
-        mismatches: dict[tuple[int, int], list[str]] = {}
-        for variable in analysis.variables:
-            for comparison in analysis.comparisons:
-                y_rows = limit_rows(
-                    figure.y_limits, variable, comparison, option="y_limits"
-                )
-                colour_rows = limit_rows(
-                    figure.color_limits,
-                    variable,
-                    comparison,
-                    option="color_limits",
-                )
-                try:
-                    paired_limits(y_rows, colour_rows)
-                except ValueError:
-                    counts = (len(y_rows), len(colour_rows))
-                    mismatches.setdefault(counts, []).append(
-                        f"{variable} ({comparison})"
-                    )
-        for (y_count, colour_count), affected in mismatches.items():
+        pairing = _LimitRowPairing(location=location)
+        try:
+            if isinstance(analysis, ProfileConfig):
+                _pair_profile_rows(analysis, figure, pairing)
+            elif isinstance(analysis, HisConfig):
+                _pair_his_rows(analysis, figure, pairing)
+            elif isinstance(analysis, Map1DConfig):
+                _pair_map1d_rows(analysis, figure, pairing)
+            elif isinstance(analysis, RiverKmStatisticsConfig):
+                _pair_river_km_rows(analysis, figure, pairing)
+        except ValueError as error:
             issues.append(
                 ValidationIssue(
-                    code="V-CFG-005",
+                    code="V-CFG-004",
                     level="error",
-                    location=f"analyses[{index}].figure",
-                    message=(
-                        f"y_limits has {y_count} row(s) and color_limits has "
-                        f"{colour_count} row(s) for {', '.join(affected)}; section "
-                        "figures need the same number of rows, or one row."
-                    ),
+                    location=location,
+                    message=str(error),
                     hint=(
-                        "Use one row for every figure, or one row per figure in both "
-                        "y_limits and color_limits."
+                        "Use a list of rows, or a dictionary keyed by variable "
+                        "and comparison."
                     ),
                 )
+            )
+        pairing.report(issues)
+
+
+def _pair_distance_colour(
+    pairing: _LimitRowPairing,
+    figure: FigureConfig,
+    variable: str,
+    comparison: str,
+    label: str,
+) -> list[tuple[Any, Any]] | None:
+    """Distance rows pair with variable rows: the x axis and colour of a view."""
+    distance_rows = pairing.rows(
+        figure.distance_limits, "distance_limits", variable, comparison
+    )
+    colour_rows = pairing.rows(
+        figure.variable_limits, "variable_limits", variable, comparison
+    )
+    return pairing.pair(
+        "V-CFG-004",
+        "distance_limits",
+        distance_rows,
+        "variable_limits",
+        colour_rows,
+        label,
+    )
+
+
+def _pair_space_time(
+    pairing: _LimitRowPairing,
+    figure: FigureConfig,
+    variable: str,
+    label: str,
+) -> None:
+    """Time windows pair with the distance and colour rows, one figure each (D144)."""
+    pairs = _pair_distance_colour(pairing, figure, variable, "value", label)
+    _pair_time_windows(
+        pairing,
+        figure,
+        pairs,
+        "distance_limits and variable_limits",
+        label,
+    )
+
+
+def _pair_time_windows(
+    pairing: _LimitRowPairing,
+    figure: FigureConfig,
+    rows: list[Any] | None,
+    second_name: str,
+    label: str,
+) -> None:
+    if rows is None:
+        return
+    pairing.pair(
+        "V-CFG-008",
+        "time_limits",
+        time_window_rows(figure.time_limits),
+        second_name,
+        rows,
+        label,
+    )
+
+
+def _pair_profile_rows(
+    analysis: ProfileConfig,
+    figure: FigureConfig,
+    pairing: _LimitRowPairing,
+) -> None:
+    for variable in analysis.variables:
+        for comparison in analysis.comparisons:
+            label = f"{variable} ({comparison})"
+            if "profile" in analysis.views:
+                _pair_distance_colour(
+                    pairing, figure, variable, comparison, f"profile {label}"
+                )
+            if "section" in analysis.views:
+                _pair_profile_section(
+                    pairing, figure, variable, comparison, f"section {label}"
+                )
+        if "space_time" in analysis.views:
+            _pair_space_time(pairing, figure, variable, f"space_time {variable}")
+
+
+def _pair_profile_section(
+    pairing: _LimitRowPairing,
+    figure: FigureConfig,
+    variable: str,
+    comparison: str,
+    label: str,
+) -> None:
+    """Section figures pair elevation with colour rows, then distance with them."""
+    elevation_rows = pairing.rows(
+        figure.elevation_limits, "elevation_limits", variable, comparison
+    )
+    colour_rows = pairing.rows(
+        figure.variable_limits, "variable_limits", variable, comparison
+    )
+    elevation_colour = pairing.pair(
+        "V-CFG-005",
+        "elevation_limits",
+        elevation_rows,
+        "variable_limits",
+        colour_rows,
+        label,
+    )
+    if elevation_colour is None:
+        return
+    distance_rows = pairing.rows(
+        figure.distance_limits, "distance_limits", variable, comparison
+    )
+    pairing.pair(
+        "V-CFG-004",
+        "distance_limits",
+        distance_rows,
+        "elevation_limits and variable_limits",
+        elevation_colour,
+        label,
+    )
+
+
+def _pair_his_rows(
+    analysis: HisConfig,
+    figure: FigureConfig,
+    pairing: _LimitRowPairing,
+) -> None:
+    for variable in analysis.variables:
+        if "line" in analysis.views:
+            for comparison in analysis.comparisons:
+                colour_rows = pairing.rows(
+                    figure.variable_limits, "variable_limits", variable, comparison
+                )
+                _pair_time_windows(
+                    pairing,
+                    figure,
+                    colour_rows,
+                    "variable_limits",
+                    f"line {variable} ({comparison})",
+                )
+        if "x_t" in analysis.views:
+            _pair_space_time(pairing, figure, variable, f"x_t {variable}")
+
+
+def _pair_map1d_rows(
+    analysis: Map1DConfig,
+    figure: FigureConfig,
+    pairing: _LimitRowPairing,
+) -> None:
+    for variable in analysis.variables:
+        for comparison in analysis.comparisons:
+            label = f"{variable} ({comparison})"
+            pairs = _pair_distance_colour(pairing, figure, variable, comparison, label)
+            if pairs is None:
+                continue
+            if "section" in analysis.views:
+                elevation_rows = pairing.rows(
+                    figure.elevation_limits, "elevation_limits", variable, comparison
+                )
+                pairing.pair(
+                    "V-CFG-005",
+                    "elevation_limits",
+                    elevation_rows,
+                    "distance_limits and variable_limits",
+                    pairs,
+                    f"section {label}",
+                )
+            if "space_time" in analysis.views:
+                _pair_time_windows(
+                    pairing,
+                    figure,
+                    pairs,
+                    "distance_limits and variable_limits",
+                    f"space_time {label}",
+                )
+
+
+def _pair_river_km_rows(
+    analysis: RiverKmStatisticsConfig,
+    figure: FigureConfig,
+    pairing: _LimitRowPairing,
+) -> None:
+    if not _RIVER_KM_DISTANCE_VIEWS.intersection(analysis.views):
+        return
+    for variable in analysis.variables:
+        for comparison in analysis.comparisons:
+            _pair_distance_colour(
+                pairing, figure, variable, comparison, f"{variable} ({comparison})"
             )
 
 
@@ -376,9 +598,9 @@ def _check_limit_coverage(
         figure = config.effective_figure(analysis)
         options: list[tuple[str, object]] = []
         if {"profile", "section"} & set(analysis.views):
-            options.append(("y_limits", figure.y_limits))
+            options.append(("variable_limits", figure.variable_limits))
         if "section" in analysis.views:
-            options.append(("color_limits", figure.color_limits))
+            options.append(("elevation_limits", figure.elevation_limits))
         for option, configured in options:
             if not isinstance(configured, dict):
                 continue

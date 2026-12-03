@@ -539,7 +539,7 @@ def test_plot_map2d_rebuilds_figures_from_the_previous_limits_algorithm(
         tmp_path,
         values=((1.0, 2.0),),
         map_overrides={
-            "color_limits": {"water_depth": {"value": [[5.0, None]]}},
+            "variable_limits": {"water_depth": {"value": [[5.0, None]]}},
         },
     )
     fingerprint = map2d_plot.fingerprint_artifact
@@ -721,7 +721,7 @@ def test_plot_map2d_uses_effective_figure_settings_and_rebuilds_for_hooks(
         values=((1.0, 2.0), (3.0, 4.0), (5.0, 6.0)),
         map_overrides={
             "extents": [(0.1, 0.9, 0.1, 0.9)],
-            "color_limits_mode": {"days_since": "2021-01-01"},
+            "variable_limits_mode": {"days_since": "2021-01-01"},
         },
         figure_overrides={"display_scale": 2.0},
         with_hook=True,
@@ -1302,7 +1302,7 @@ def test_measurement_panel_is_hook_visible_and_omitted_for_simulation_difference
                 "catalogue": catalogue,
                 "time_tolerance": "2 days",
                 "spatial_margin_m": 0,
-                "color_limits_from_measurements": True,
+                "variable_limits_from_measurements": True,
             }
         },
         hooks=[f"{__name__}:_capture_measurement_axes"],
