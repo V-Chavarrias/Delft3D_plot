@@ -374,6 +374,11 @@ def test_invalid_segment_diagnostic_writes_figure(tmp_path: Path) -> None:
     assert geometry is not None
     layout = OutputLayout(tmp_path / "d3dplot")
     guard = initialize_output_root(layout, tool_version="test")
+    hook_views: list[str] = []
+
+    def record_hook(figure, context) -> None:  # type: ignore[no-untyped-def]
+        hook_views.append(context.view)
+
     output = write_invalid_segment_diagnostic(
         geometry,
         segment_index=geometry.invalid_segment_indices[0],
@@ -383,6 +388,8 @@ def test_invalid_segment_diagnostic_writes_figure(tmp_path: Path) -> None:
         guard=guard,
         style=FigureConfig(),
         fingerprint="test",
+        hooks=[record_hook],
     )
 
     assert output.is_file()
+    assert hook_views == ["invalid_segment"]

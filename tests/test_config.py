@@ -35,6 +35,7 @@ from d3dplot.config import (
     write_resolved_config,
 )
 from d3dplot.config.figure import FigureConfig, MapViewConfig
+from d3dplot.config.hooks import HookConfig
 from d3dplot.config.measurements import MapMeasurementsConfig
 from d3dplot.config.project import PathsConfig
 from d3dplot.config.selections import (
@@ -194,6 +195,59 @@ def test_defaults_and_global_figure_inheritance() -> None:
     saved = ProjectConfig.model_validate(yaml.safe_load(dump_config(config)))
     saved_analysis = saved.analyses[0]
     assert saved.effective_figure(saved_analysis) == config.effective_figure(analysis)
+
+
+@pytest.mark.unit
+def test_view_hooks_extend_shared_hooks_for_their_view_only() -> None:
+    config = ProjectConfig.model_validate(
+        {**_minimal_data(), "hooks": ["project_hooks:decorate"]}
+    )
+    analysis = Map1DConfig.model_validate(
+        {
+            "variables": ["h"],
+            "branches": [["NRHBR", "NRHBR2", "WL", "WLds"]],
+            "branch_names": ["w"],
+            "views": ["profile", "space_time"],
+            "hooks": ["analysis_hooks:decorate"],
+            "view_hooks": {
+                "profile": {
+                    "hooks": [
+                        {"hook": "profile_hooks:annotate", "options": {"level": 2}}
+                    ]
+                },
+                "space_time": {
+                    "hooks": ["space_hooks:annotate"],
+                    "hooks_replace": True,
+                },
+            },
+        }
+    )
+
+    hooks = config.effective_figure_hooks(analysis)
+    assert hooks.for_view("profile") == (
+        "project_hooks:decorate",
+        "analysis_hooks:decorate",
+        HookConfig(hook="profile_hooks:annotate", options={"level": 2}),
+    )
+    assert hooks.for_view("space_time") == ("space_hooks:annotate",)
+    assert hooks.for_view("all_times") == (
+        "project_hooks:decorate",
+        "analysis_hooks:decorate",
+    )
+
+
+@pytest.mark.unit
+def test_view_hooks_must_name_views_of_the_analysis() -> None:
+    with pytest.raises(ValueError, match="does not produce: section"):
+        Map1DConfig.model_validate(
+            {
+                "variables": ["h"],
+                "branches": [["NRHBR", "NRHBR2", "WL", "WLds"]],
+                "branch_names": ["w"],
+                "views": ["profile"],
+                "view_hooks": {"section": {"hooks": ["section_hooks:annotate"]}},
+            }
+        )
 
 
 @pytest.mark.unit

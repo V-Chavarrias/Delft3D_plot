@@ -32,6 +32,7 @@ from d3dplot.execution.tasks import (
     read_output_cache_states,
 )
 from d3dplot.paths import resolve_path_preserving_drive
+from d3dplot.plotting.finalize import HookSet
 from d3dplot.simulation.discover import Simulation
 from d3dplot.simulation.inspection import InspectionResult
 from d3dplot.simulation.map_reader import MapReader
@@ -102,6 +103,7 @@ class Map2DTaskProcessor:
         *,
         analysis_keys: Sequence[str],
         river_km_analyses: Mapping[str, RiverKmStatisticsConfig] | None = None,
+        river_km_hooks: Mapping[str, HookSet] | None = None,
         model_crs: str | None = None,
         dtype: Literal["float32", "float64"] = "float32",
         on_corrupt_output: Literal["mask", "error", "skip"] = "mask",
@@ -135,6 +137,7 @@ class Map2DTaskProcessor:
         self._guard = guard
         self._map2d_analysis_keys = frozenset(analysis_keys)
         self._river_km_analyses = smb_analyses
+        self._river_km_hooks = dict(river_km_hooks or {})
         self._analysis_keys = self._map2d_analysis_keys | frozenset(smb_analyses)
         self._model_crs = model_crs
         self._dtype = dtype
@@ -921,6 +924,7 @@ class Map2DTaskProcessor:
                 grid_path,
                 self._inspection.merge_plan_path,
                 model_crs=self._model_crs,
+                hooks=self._river_km_hooks.get(analysis_key, ()),
             )
         except RiverKmStatisticsError as error:
             raise Map2DProcessError(

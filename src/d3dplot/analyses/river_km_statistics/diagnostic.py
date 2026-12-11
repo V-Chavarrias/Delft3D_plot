@@ -11,7 +11,7 @@ import numpy as np
 from matplotlib import pyplot
 
 from d3dplot.config.figure import FigureConfig
-from d3dplot.plotting.finalize import FigureContext, finalize_figure
+from d3dplot.plotting.finalize import FigureContext, HookSet, finalize_figure
 from d3dplot.plotting.writers import get_figure_writer
 from d3dplot.river_km.geometry import RiverKmSegmentGeometry
 from d3dplot.store import OutputLayout, OutputWriteGuard
@@ -28,6 +28,7 @@ def write_invalid_segment_diagnostic(
     guard: OutputWriteGuard,
     style: FigureConfig,
     fingerprint: str,
+    hooks: HookSet = (),
 ) -> Path:
     """Write a diagnostic figure highlighting one invalid segment polygon."""
     if segment_index < 0 or segment_index >= len(geometry.polygons):
@@ -149,7 +150,7 @@ def write_invalid_segment_diagnostic(
         figure,
         context,
         style,
-        (),
+        hooks,
         get_figure_writer("png"),
         metadata={
             "diagnostic": "invalid_river_km_segment",

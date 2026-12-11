@@ -4,11 +4,15 @@
 from __future__ import annotations
 
 import importlib
+import importlib.util
+import sys
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
+from functools import partial
+from hashlib import blake2b
 from pathlib import Path
-from types import MappingProxyType
+from types import MappingProxyType, ModuleType
 from typing import Any, Literal, TypeAlias, cast
 
 from matplotlib.artist import Artist
@@ -18,6 +22,7 @@ from matplotlib.text import Text
 
 from d3dplot import __version__
 from d3dplot.config.figure import FigureConfig
+from d3dplot.config.hooks import FigureHooks, HookConfig
 from d3dplot.plotting.writers import FigureWriter
 from d3dplot.store.guard import OutputWriteGuard
 
@@ -48,7 +53,8 @@ class FigureContext:
 
 
 FigureHook: TypeAlias = Callable[[Figure, FigureContext], None]
-HookSpec: TypeAlias = str | FigureHook
+HookSpec: TypeAlias = str | HookConfig | FigureHook
+HookSet: TypeAlias = FigureHooks | Sequence[HookSpec]
 
 
 class FigureHookError(RuntimeError):
@@ -163,7 +169,7 @@ def finalize_figure(
     figure: Figure,
     context: FigureContext,
     style: FigureConfig,
-    hooks: Sequence[HookSpec],
+    hooks: HookSet,
     writer: FigureWriter,
     *,
     metadata: Mapping[str, str],
@@ -171,9 +177,12 @@ def finalize_figure(
     close: bool = True,
 ) -> None:
     """Apply shared styling and hooks, then atomically write one figure."""
+    view_hooks = (
+        hooks.for_view(context.view) if isinstance(hooks, FigureHooks) else hooks
+    )
     try:
         _apply_style(figure, style)
-        for hook_spec in hooks:
+        for hook_spec in view_hooks:
             try:
                 name, hook = _resolve_hook(hook_spec)
             except (ImportError, ValueError, AttributeError) as error:
@@ -220,19 +229,62 @@ def _apply_style(figure: Figure, style: FigureConfig) -> None:
         artist.set_fontsize(style.font_size)
 
 
+def load_hook(hook_spec: str) -> FigureHook:
+    """Load a 'package.module:function' or 'path/to/file.py:function' hook."""
+    target, _, function_name = hook_spec.rpartition(":")
+    if not target or not function_name:
+        raise ValueError(
+            f"Hook {hook_spec!r} must use the 'module:function' or "
+            "'file.py:function' form."
+        )
+    if target.lower().endswith(".py"):
+        module = _load_hook_file(Path(target))
+    else:
+        module = importlib.import_module(target)
+    function = getattr(module, function_name, None)
+    if not callable(function):
+        raise ValueError(f"Configured figure hook {hook_spec!r} is not callable.")
+    return cast(FigureHook, function)
+
+
+_HOOK_FILE_MODULES: dict[tuple[str, int], ModuleType] = {}
+
+
+def _load_hook_file(path: Path) -> ModuleType:
+    """Execute a user's hook file again only when its modification time changes."""
+    resolved = path.resolve()
+    if not resolved.is_file():
+        raise ImportError(f"Hook file {resolved} does not exist.")
+    key = (str(resolved), resolved.stat().st_mtime_ns)
+    if key not in _HOOK_FILE_MODULES:
+        module_name = (
+            "d3dplot_hook_" + blake2b(str(resolved).encode(), digest_size=8).hexdigest()
+        )
+        spec = importlib.util.spec_from_file_location(module_name, resolved)
+        if spec is None or spec.loader is None:
+            raise ImportError(f"Cannot load hook file {resolved}.")
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[module_name] = module
+        try:
+            spec.loader.exec_module(module)
+        except Exception as error:
+            sys.modules.pop(module_name, None)
+            raise ImportError(
+                f"Error while executing hook file {resolved}: {error!r}"
+            ) from error
+        _HOOK_FILE_MODULES[key] = module
+    return _HOOK_FILE_MODULES[key]
+
+
 def _resolve_hook(hook_spec: HookSpec) -> tuple[str, FigureHook]:
+    if isinstance(hook_spec, HookConfig):
+        name, hook = _resolve_hook(hook_spec.hook)
+        if not hook_spec.options:
+            return name, hook
+        return name, cast(FigureHook, partial(hook, **hook_spec.options))
     if callable(hook_spec):
         return (
             f"{hook_spec.__module__}:{hook_spec.__qualname__}",
             hook_spec,
         )
-    if hook_spec.count(":") != 1:
-        raise ValueError(f"Hook {hook_spec!r} must use the 'module:function' form.")
-    module_name, function_name = hook_spec.split(":", maxsplit=1)
-    if not module_name or not function_name:
-        raise ValueError(f"Hook {hook_spec!r} must use the 'module:function' form.")
-    module = importlib.import_module(module_name)
-    hook = getattr(module, function_name, None)
-    if not callable(hook):
-        raise ValueError(f"Configured figure hook {hook_spec!r} is not callable.")
-    return hook_spec, hook
+    return hook_spec, load_hook(hook_spec)

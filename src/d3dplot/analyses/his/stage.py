@@ -45,7 +45,7 @@ from d3dplot.plotting.figure_names import (
     comparison_label_kind,
     figure_file_path,
 )
-from d3dplot.plotting.finalize import FigureContext, finalize_figure
+from d3dplot.plotting.finalize import FigureContext, HookSet, finalize_figure
 from d3dplot.plotting.views.line import LineView
 from d3dplot.plotting.views.space_time import SpaceTimeView
 from d3dplot.plotting.writers import get_figure_writer
@@ -653,7 +653,7 @@ def _plot(
     targets: dict[str, tuple[OutputLayout, OutputWriteGuard]],
 ) -> None:
     style = project.effective_figure(analysis)
-    hooks = project.effective_hooks(analysis)
+    hooks = project.effective_figure_hooks(analysis)
     replot = project.effective_replot(analysis)
     reference_selected = any(s.label == reference.label for s in selected)
     if "difference_simulation" in analysis.comparisons and not reference_selected:
@@ -934,7 +934,7 @@ def _plot_values(
     folders: list[str],
     catalogue: HisMeasurementCatalogue | None,
     style: FigureConfig,
-    hooks: list[str],
+    hooks: HookSet,
     replot: str,
     zone: timezone,
     targets: dict[str, tuple[OutputLayout, OutputWriteGuard]],
@@ -1010,7 +1010,7 @@ def _plot_all_stations(
     targets: dict[str, tuple[OutputLayout, OutputWriteGuard]],
     catalogue: HisMeasurementCatalogue | None,
     style: FigureConfig,
-    hooks: list[str],
+    hooks: HookSet,
     replot: str,
 ) -> None:
     # One line per station for each simulation, variable and layer, in the
@@ -1091,7 +1091,7 @@ def _plot_differences(
     layer: int,
     folders: list[str],
     style: FigureConfig,
-    hooks: list[str],
+    hooks: HookSet,
     replot: str,
     zone: timezone,
     targets: dict[str, tuple[OutputLayout, OutputWriteGuard]],
@@ -1301,7 +1301,7 @@ def _write_figure(
     variable: str,
     simulation_label: str,
     style: FigureConfig,
-    hooks: list[str],
+    hooks: HookSet,
     guard: OutputWriteGuard,
     replot: str,
     fingerprint: str,
@@ -1365,7 +1365,7 @@ def _finalize(
     simulation_label: str,
     time_seconds: float,
     style: FigureConfig,
-    hooks: list[str],
+    hooks: HookSet,
     guard: OutputWriteGuard,
     fingerprint: str,
 ) -> None:
@@ -1407,7 +1407,7 @@ def _plot_convergence(
     zone: timezone,
     targets: dict[str, tuple[OutputLayout, OutputWriteGuard]],
     style: FigureConfig,
-    hooks: list[str],
+    hooks: HookSet,
     replot: str,
 ) -> None:
     # One figure per variable and layer in the reference simulation's folder. Each
@@ -1520,7 +1520,7 @@ def _plot_x_t(
     zone: timezone,
     targets: dict[str, tuple[OutputLayout, OutputWriteGuard]],
     style: FigureConfig,
-    hooks: list[str],
+    hooks: HookSet,
     replot: str,
 ) -> None:
     # One river-km by time figure per simulation, variable and layer, in the

@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import inspect
+import json
 import traceback
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
@@ -21,6 +22,7 @@ from d3dplot import __version__
 from d3dplot.analyses.map2d.config import VELOCITY_COMPONENT_VARIABLES, Map2DConfig
 from d3dplot.config.analysis import Comparison
 from d3dplot.config.figure import DaysSinceColorLimits
+from d3dplot.config.hooks import FigureHooks, HookConfig
 from d3dplot.config.project import ProjectConfig
 from d3dplot.execution.cache import (
     CacheFingerprintReadError,
@@ -47,11 +49,13 @@ from d3dplot.plotting.figure_names import (
 )
 from d3dplot.plotting.finalize import (
     FigureContext,
+    FigureHook,
     FigureHookError,
     FigureSnapshot,
-    HookSpec,
+    HookSet,
     close_figure,
     finalize_figure,
+    load_hook,
 )
 from d3dplot.plotting.movies import MovieWriterError, write_mp4
 from d3dplot.plotting.time import format_time_label
@@ -213,7 +217,7 @@ def plot_map2d_group(
     if target_source is None:
         raise AssertionError("Simulation comparisons require a reference source.")
     figure_config = project.effective_figure(analysis)
-    hooks = project.effective_hooks(analysis)
+    hooks = project.effective_figure_hooks(analysis)
     hook_fingerprints = _hook_fingerprints(hooks)
     output_subject = (
         difference_subject(source.label, target_source.label)
@@ -1429,42 +1433,39 @@ def _png_fingerprint(path: Path) -> str | None:
     return value if isinstance(value, str) else None
 
 
-def _hook_fingerprints(hooks: Sequence[HookSpec]) -> tuple[str, ...]:
+def _hook_fingerprints(hooks: HookSet) -> tuple[str, ...]:
+    entries = hooks.all_entries() if isinstance(hooks, FigureHooks) else hooks
     result: list[str] = []
-    for hook in hooks:
-        if isinstance(hook, str):
-            if hook.count(":") != 1:
-                raise Map2DPlotError(
-                    "V-HOOK-001",
-                    f"Hook {hook!r} must use the 'module:function' form.",
-                )
-            module_name, function_name = hook.split(":", maxsplit=1)
-            try:
-                module = __import__(module_name, fromlist=[function_name])
-            except (ImportError, ValueError) as error:
-                raise Map2DPlotError(
-                    "V-HOOK-001",
-                    f"Could not import figure hook {hook!r}: {error}",
-                ) from error
-            function = getattr(module, function_name, None)
-            if not callable(function):
-                raise Map2DPlotError(
-                    "V-HOOK-001",
-                    f"Configured figure hook {hook!r} is not callable.",
-                )
-            source_path = inspect.getsourcefile(function)
+    for entry in entries:
+        if isinstance(entry, HookConfig):
+            options = json.dumps(entry.options, sort_keys=True, default=str)
+            result.append(f"{_single_hook_fingerprint(entry.hook)}|{options}")
         else:
-            source_path = inspect.getsourcefile(hook)
-        if source_path is None:
-            raise Map2DPlotError(
-                "V-HOOK-001",
-                f"Could not locate source for figure hook {hook!r}.",
-            )
-        try:
-            result.append(fingerprint_small_input(Path(source_path)))
-        except OSError as error:
-            raise Map2DPlotError(
-                "V-HOOK-001",
-                f"Could not fingerprint figure hook {hook!r}: {error}",
-            ) from error
+            result.append(_single_hook_fingerprint(entry))
     return tuple(result)
+
+
+def _single_hook_fingerprint(hook: str | FigureHook) -> str:
+    if isinstance(hook, str):
+        try:
+            function = load_hook(hook)
+        except (ImportError, ValueError, AttributeError) as error:
+            raise Map2DPlotError(
+                "V-HOOK-001",
+                f"Could not load figure hook {hook!r}: {error}",
+            ) from error
+    else:
+        function = hook
+    source_path = inspect.getsourcefile(function)
+    if source_path is None:
+        raise Map2DPlotError(
+            "V-HOOK-001",
+            f"Could not locate source for figure hook {hook!r}.",
+        )
+    try:
+        return fingerprint_small_input(Path(source_path))
+    except OSError as error:
+        raise Map2DPlotError(
+            "V-HOOK-001",
+            f"Could not fingerprint figure hook {hook!r}: {error}",
+        ) from error

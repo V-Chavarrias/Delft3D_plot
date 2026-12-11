@@ -53,7 +53,7 @@ from d3dplot.plotting.finalize import (
     FigureContext,
     FigureHookError,
     FigureSnapshot,
-    HookSpec,
+    HookSet,
     close_figure,
     finalize_figure,
 )
@@ -670,7 +670,7 @@ def _configuration_fingerprint(
     ).hexdigest()
 
 
-def _hook_fingerprints(hooks: Sequence[HookSpec]) -> tuple[str, ...]:
+def _hook_fingerprints(hooks: HookSet) -> tuple[str, ...]:
     from d3dplot.analyses.map2d.plot import _hook_fingerprints as map_hook_hashes
 
     return map_hook_hashes(hooks)
@@ -1324,7 +1324,7 @@ def _plot_diagnostics(
     outputs: list[Path] = []
     reused: list[Path] = []
     figure_config = project.effective_figure(analysis)
-    hooks = project.effective_hooks(analysis)
+    hooks = project.effective_figure_hooks(analysis)
     hook_fingerprints = _hook_fingerprints(hooks)
     style_fingerprint = _configuration_fingerprint(project, analysis)
     try:
@@ -1863,7 +1863,7 @@ def _finalize_output(
     figure: Any,
     context: FigureContext,
     figure_config: FigureConfig,
-    hooks: Sequence[HookSpec],
+    hooks: HookSet,
     guard: OutputWriteGuard,
     fingerprint: str,
     output_path: Path,
@@ -1975,7 +1975,7 @@ def _plot_time_average_profiles(
     report: DiagnosticSink,
 ) -> tuple[tuple[Path, ...], tuple[Path, ...]]:
     figure_config = project.effective_figure(analysis)
-    hooks = project.effective_hooks(analysis)
+    hooks = project.effective_figure_hooks(analysis)
     statistic_sources = tuple(
         tuple(statistic_values(frame, statistic, analysis) for frame in frames)
         for statistic in analysis.statistics
@@ -3204,7 +3204,7 @@ def _plot_profiles(
     )
     limit_pairs = _paired_limits(distance_limits, variable_limits)
     measurement_fingerprints = _measurement_fingerprints(measurement_overlays)
-    hooks = project.effective_hooks(analysis)
+    hooks = project.effective_figure_hooks(analysis)
     # "rebuild" hooks may change the figure, so each image is then built fresh.
     reuse_templates = not hooks or figure_config.hooks_mode == "per_image"
     templates: dict[tuple[int, int, int], LineView] = {}
@@ -3578,7 +3578,7 @@ def _plot_profile_all_times(
             view.figure,
             context,
             figure_config,
-            project.effective_hooks(analysis),
+            project.effective_figure_hooks(analysis),
             guard,
             fingerprint,
             output_path,
@@ -3750,7 +3750,7 @@ def _plot_space_time(
             view.figure,
             context,
             figure_config,
-            project.effective_hooks(analysis),
+            project.effective_figure_hooks(analysis),
             guard,
             fingerprint,
             output_path,
@@ -3933,7 +3933,7 @@ def _plot_time_series(
             view.figure,
             context,
             figure_config,
-            project.effective_hooks(analysis),
+            project.effective_figure_hooks(analysis),
             guard,
             fingerprint,
             output_path,
@@ -4224,7 +4224,7 @@ def _line_fingerprint(
         parameters=parameters,
         inputs=(
             _configuration_fingerprint(project, analysis),
-            *_hook_fingerprints(project.effective_hooks(analysis)),
+            *_hook_fingerprints(project.effective_figure_hooks(analysis)),
             first.fingerprint,
             *source_fingerprints,
         ),

@@ -906,6 +906,10 @@ def run_project(
                 for index, analysis in map_analyses
                 if isinstance(analysis, RiverKmStatisticsConfig)
             }
+            river_km_hooks = {
+                key: project.effective_figure_hooks(analysis)
+                for key, analysis in river_km_configs.items()
+            }
             try:
                 processor = Map2DTaskProcessor(
                     simulation,
@@ -915,6 +919,7 @@ def run_project(
                     guard,
                     analysis_keys=map2d_keys,
                     river_km_analyses=river_km_configs,
+                    river_km_hooks=river_km_hooks,
                     model_crs=project.crs,
                     dtype=project.output.dtype,
                     on_corrupt_output=project.on_corrupt_output,

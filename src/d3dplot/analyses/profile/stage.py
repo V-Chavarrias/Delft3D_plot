@@ -383,7 +383,7 @@ class _ProfileRun:
         self._reference = reference
         self._capture = capture
         self._style = project.effective_figure(analysis)
-        self._hooks = project.effective_hooks(analysis)
+        self._hooks = project.effective_figure_hooks(analysis)
         self._replot = project.effective_replot(analysis)
         self._is_geographic = _is_geographic(project.crs)
         self._polylines: dict[Path, tuple[Polyline, ...]] = {}

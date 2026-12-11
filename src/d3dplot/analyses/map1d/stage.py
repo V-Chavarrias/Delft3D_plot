@@ -67,7 +67,12 @@ from d3dplot.plotting.figure_names import (
     difference_subject,
     figure_file_path,
 )
-from d3dplot.plotting.finalize import FigureContext, close_figure, finalize_figure
+from d3dplot.plotting.finalize import (
+    FigureContext,
+    HookSet,
+    close_figure,
+    finalize_figure,
+)
 from d3dplot.plotting.time import format_time_label
 from d3dplot.plotting.views.section import SectionView
 from d3dplot.plotting.writers import get_figure_writer
@@ -218,7 +223,7 @@ def _plot_analysis(
         forbidden_roots=project.output.forbidden_roots,
     )
     style = project.effective_figure(analysis)
-    hooks = project.effective_hooks(analysis)
+    hooks = project.effective_figure_hooks(analysis)
     input_fingerprint = map1d_input_fingerprint(
         map_path=map_path,
         mdu_path=mdu_path,
@@ -642,7 +647,7 @@ def _render_map1d_views(
     guard: OutputWriteGuard,
     output_subject: str,
     fingerprint: str,
-    hooks: list[str],
+    hooks: HookSet,
     outputs: list[Path],
     reused: list[Path],
 ) -> None:
@@ -808,7 +813,7 @@ def _render_map1d_space_time(
     guard: OutputWriteGuard,
     output_subject: str,
     fingerprint: str,
-    hooks: list[str],
+    hooks: HookSet,
     outputs: list[Path],
     reused: list[Path],
     messages: list[str],
@@ -914,7 +919,7 @@ def _render_section_chain(
     layout: OutputLayout,
     guard: OutputWriteGuard,
     fingerprint: str,
-    hooks: list[str],
+    hooks: HookSet,
     messages: list[str],
     outputs: list[Path],
     reused: list[Path],
@@ -974,7 +979,7 @@ def _render_section_views(
     layout: OutputLayout,
     guard: OutputWriteGuard,
     fingerprint: str,
-    hooks: list[str],
+    hooks: HookSet,
     outputs: list[Path],
     reused: list[Path],
 ) -> None:
@@ -1510,7 +1515,7 @@ def _finalize(
     output_path: Path,
     fingerprint: str,
     guard: OutputWriteGuard,
-    hooks: list[str],
+    hooks: HookSet,
     close: bool = True,
 ) -> None:
     context = FigureContext(

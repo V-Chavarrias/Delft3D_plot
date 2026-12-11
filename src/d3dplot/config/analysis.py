@@ -5,10 +5,11 @@ from __future__ import annotations
 
 from typing import Literal, TypeAlias
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from d3dplot.config.base import ConfigModel
 from d3dplot.config.figure import FigureConfig
+from d3dplot.config.hooks import HookEntry, ViewHookConfig
 from d3dplot.config.selections import FractionSelection, TimesConfig, VerticalSelection
 
 Comparison: TypeAlias = Literal[
@@ -86,7 +87,7 @@ class AnalysisConfigBase(ConfigModel):
         default_factory=FigureConfig,
         description="Analysis-level figure settings that override project defaults.",
     )
-    hooks: list[str] = Field(
+    hooks: list[HookEntry] = Field(
         default_factory=list,
         description="Importable module:function hooks for this analysis.",
     )
@@ -94,6 +95,23 @@ class AnalysisConfigBase(ConfigModel):
         default=False,
         description="Replace project hooks instead of extending them.",
     )
+    view_hooks: dict[str, ViewHookConfig] = Field(
+        default_factory=dict,
+        description="Hooks for individual views, keyed by view name.",
+    )
+
+    @model_validator(mode="after")
+    def check_view_hooks(self) -> AnalysisConfigBase:
+        """Reject view hooks for views that this analysis does not produce."""
+        views = set(getattr(self, "views", ()))
+        unknown = sorted(set(self.view_hooks) - views)
+        if unknown:
+            raise ValueError(
+                f"view_hooks name views that analysis {self.analysis!r} does not "
+                f"produce: {', '.join(unknown)}."
+            )
+        return self
+
     on_missing_input: Literal["error", "skip"] = Field(
         default="error",
         description="Behavior when a configured optional input is missing.",

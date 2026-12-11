@@ -29,6 +29,7 @@ from d3dplot.analyses.river_km_statistics.diagnostic import (
 )
 from d3dplot.execution.cache import CacheFingerprintReadError, read_cache_fingerprints
 from d3dplot.paths import resolve_path_preserving_drive
+from d3dplot.plotting.finalize import HookSet
 from d3dplot.river_km.file import (
     RiverKmFileError,
     RiverKmPoint,
@@ -682,8 +683,8 @@ def prepare_region_segments(
     merge_plan_path: Path,
     *,
     model_crs: str | None = None,
+    hooks: HookSet = (),
 ) -> tuple[PreparedRegionSegments, ...]:
-    """Prepare or reuse region and segment geometry in guarded NetCDF caches."""
     if layout.root != guard.root:
         raise ValueError("Output layout and write guard must use the same root.")
     if not config.river_km.sets:
@@ -840,6 +841,7 @@ def prepare_region_segments(
                             guard=guard,
                             style=config.figure,
                             fingerprint=fingerprint,
+                            hooks=hooks,
                         )
                     except (
                         OSError,

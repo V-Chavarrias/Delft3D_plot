@@ -22,6 +22,7 @@ from d3dplot.analyses.registry import analysis_config_model
 from d3dplot.config.analysis import AnalysisConfigBase, ProcessingPolicy
 from d3dplot.config.base import ConfigModel, FixedUTCOffset
 from d3dplot.config.figure import FigureConfig
+from d3dplot.config.hooks import FigureHooks, HookEntry
 from d3dplot.config.status import StatusConfig
 from d3dplot.paths import resolve_path_preserving_drive
 
@@ -237,7 +238,7 @@ class ProjectConfig(ConfigModel):
         default_factory=FigureConfig,
         description="Default figure style inherited by analyses.",
     )
-    hooks: list[str] = Field(
+    hooks: list[HookEntry] = Field(
         default_factory=list,
         description="Importable module:function hooks applied to every figure.",
     )
@@ -317,11 +318,22 @@ class ProjectConfig(ConfigModel):
             figure_values.update(figure_override)
         return FigureConfig.model_validate(figure_values)
 
-    def effective_hooks(self, analysis: AnalysisConfigBase) -> list[str]:
+    def effective_hooks(self, analysis: AnalysisConfigBase) -> list[HookEntry]:
         """Combine project and analysis hooks using the lower-level replacement rule."""
         if analysis.hooks_replace:
             return list(analysis.hooks)
         return [*self.hooks, *analysis.hooks]
+
+    def effective_figure_hooks(self, analysis: AnalysisConfigBase) -> FigureHooks:
+        """Resolve the hooks of every view: shared hooks, then each view's own."""
+        shared = tuple(self.effective_hooks(analysis))
+        by_view: dict[str, tuple[HookEntry, ...]] = {}
+        for view, view_config in analysis.view_hooks.items():
+            if view_config.hooks_replace:
+                by_view[view] = tuple(view_config.hooks)
+            else:
+                by_view[view] = (*shared, *view_config.hooks)
+        return FigureHooks(shared=shared, by_view=by_view)
 
     def effective_reprocess(self, analysis: AnalysisConfigBase) -> ProcessingPolicy:
         """Resolve an analysis-level reprocess override against the project default."""
