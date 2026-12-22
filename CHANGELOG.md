@@ -3,9 +3,7 @@
 All notable changes to Delft3D_plot are documented here. Entries are generated
 from conventional commits with Commitizen.
 
-## v0.3.0rc0 (2026-12-22)
-
-Release candidate for 0.3.0, intended for TestPyPI only.
+## v0.3.0 (2026-12-22)
 
 ### Added
 
@@ -31,6 +29,10 @@ Release candidate for 0.3.0, intended for TestPyPI only.
 
 - Reuse a single map template per extent across frames.
 - Reuse inspection caches and read the time axis from only one partition per sub-run.
+
+## v0.3.0rc0 (2026-12-22)
+
+TestPyPI release candidate with the same application code as v0.3.0.
 
 ## v0.2.0 (2026-11-12)
 

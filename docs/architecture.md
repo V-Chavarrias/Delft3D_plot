@@ -37,7 +37,7 @@ Document map:
 
 | Item | Location | State |
 |------|----------|-------|
-| Repository | GitHub [V-Chavarrias/Delft3D_plot](https://github.com/V-Chavarrias/Delft3D_plot), local `c:\checkouts\Delft3D_plot` | `d3dplot` `v0.2.0` is on PyPI (v7.49); `v0.3.0rc0` is prepared for the TestPyPI smoke test required before tagging `v0.3.0`. The user reports r209 and Rijn acceptance done (§13.4, §13.4a); evidence and WP 5.1 closure remain to be documented. |
+| Repository | GitHub [V-Chavarrias/Delft3D_plot](https://github.com/V-Chavarrias/Delft3D_plot), local `c:\checkouts\Delft3D_plot` | `d3dplot` `v0.3.0` is prepared for PyPI; `v0.3.0rc0` was installed from TestPyPI in a clean Python 3.12 environment and passed import and CLI smoke tests. The user reports r209 and Rijn acceptance done (§13.4, §13.4a); evidence and WP 5.1 closure remain to be documented. |
 | Plan (this file) | `docs/architecture.md` | v7.99 (RV-23/25/32/33/34/35/36/37 fixes and partial RV-41 map2d draw-once fix; view-level hooks and helpers D147; hook files D148; process-based plot groups, profile `if_changed` figure reuse and crossing-cache benchmark remain open; Codecov and coverage status in §13.7) |
 | Licence | `LICENSE` | GPL-3.0 |
 | Synthetic SMT and plain FM test case generator | `tools/synthetic_smt/` | Implemented and verified locally (§13.3) |
