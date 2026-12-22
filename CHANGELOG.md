@@ -3,6 +3,35 @@
 All notable changes to Delft3D_plot are documented here. Entries are generated
 from conventional commits with Commitizen.
 
+## v0.3.0rc0 (2026-12-22)
+
+Release candidate for 0.3.0, intended for TestPyPI only.
+
+### Added
+
+- Plot hydraulic-structure time series in the history (`his`) analysis.
+- Plot layered 1D substrate variables as sections, with per-time caches.
+- Write profile and section movies, and plot differences between simulations in profiles.
+- Attach figure hooks per view or load them from local Python files. Use the shipped helpers for horizontal legends and polyline overlays.
+- Limit displayed time and river-km ranges independently of the data selected for processing.
+
+### Changed
+
+- **Configuration migration:** Use `variable_limits` in place of `color_limits` and line-view `y_limits`. Use `distance_limits`, `elevation_limits`, or `time_limits` for the relevant plot axis instead of the previous view-specific axis keys. Old keys are rejected with a migration message.
+- Difference maps center automatically calculated colour limits on zero.
+- Profile figure folders use the `profile_<n>` naming convention.
+
+### Fixed
+
+- Rebuild stale figures and unreadable caches under `if_changed`.
+- Correct river-km difference baselines, grouped sediment figure invalidation, and sediment class boundaries.
+- Improve CLI error handling and continue drawing other maps after a figure hook fails.
+
+### Performance
+
+- Reuse a single map template per extent across frames.
+- Reuse inspection caches and read the time axis from only one partition per sub-run.
+
 ## v0.2.0 (2026-11-12)
 
 First stable release of d3dplot, the Python successor of the Matlab D3D_plot tool. The features are the same as v0.2.0rc0, which was published to TestPyPI.
